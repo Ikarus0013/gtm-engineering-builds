@@ -70,8 +70,12 @@ def assess(opp: dict, today: date, baselines: dict, cfg: Config | None = None) -
     if not (opp.get("next_step") or "").strip():
         add("no_next_step", 15, "no next step")
 
-    overdue = _days(today, opp["close_date"])
-    if overdue > 0:
+    close_date = opp.get("close_date") or None
+    amount, contacts = float(opp.get("amount") or 0), int(opp.get("contacts") or 0)
+    overdue = _days(today, close_date)
+    if overdue is None:
+        add("no_close_date", 20, "no close date")
+    elif overdue > 0:
         add("close_date_past", 25, f"close date passed {overdue}d ago")
 
     pushes = sum(1 for h in history if h["field"] == "close_date" and h["new"] > h["old"])
@@ -82,19 +86,19 @@ def assess(opp: dict, today: date, baselines: dict, cfg: Config | None = None) -
     if in_stage is not None and stage in baselines and in_stage > baselines[stage]:
         add("stuck_in_stage", 20, f"{in_stage}d in {stage}, won deals p75 is {baselines[stage]:g}d")
 
-    if stage not in cfg.early_stages and int(opp.get("contacts", 0)) < 2:
-        add("single_threaded", 15, f"{opp.get('contacts', 0)} contact on the deal")
+    if stage not in cfg.early_stages and contacts < 2:
+        add("single_threaded", 15, f"{contacts} contact on the deal")
 
     amounts = [h for h in history if h["field"] == "amount"]
     if amounts:
-        first, now = float(amounts[0]["old"]), float(opp["amount"])
+        first, now = float(amounts[0]["old"] or 0), amount
         if first and (first - now) / first >= cfg.amount_cut:
             add("amount_cut", 10, f"amount down {(first - now) / first:.0%} from {first:,.0f}")
 
     risk = min(100, sum(f["points"] for f in findings))
     band = "high" if risk >= cfg.high else "medium" if risk >= cfg.medium else "low"
     return {"id": opp["id"], "name": opp["name"], "owner": opp["owner"], "stage": stage,
-            "amount": float(opp["amount"]), "close_date": opp["close_date"],
+            "amount": amount, "close_date": close_date,
             "risk": risk, "band": band, "findings": findings}
 
 
@@ -104,7 +108,7 @@ def digests(assessed: list[dict], team: dict, cfg: Config | None = None) -> dict
     quarter_end, reps, managers = team["quarter_end"], {}, defaultdict(lambda: defaultdict(float))
     for rep, info in team["reps"].items():
         deals = sorted((a for a in assessed if a["owner"] == rep), key=lambda a: (-a["risk"], -a["amount"]))
-        in_quarter = [d for d in deals if d["close_date"] <= quarter_end]
+        in_quarter = [d for d in deals if d["close_date"] and d["close_date"] <= quarter_end]
         gap = max(info["quota"] - info.get("closed_won", 0), 0)
         pipeline = sum(d["amount"] for d in in_quarter)
         healthy = sum(d["amount"] for d in in_quarter if d["band"] != "high")
@@ -122,7 +126,9 @@ def digests(assessed: list[dict], team: dict, cfg: Config | None = None) -> dict
             m[key] += value
     for m in managers.values():
         m["healthy_coverage"] = round(m["healthy_pipeline"] / m["quota_gap"], 2) if m["quota_gap"] else None
-    return {"reps": reps, "managers": {k: dict(v) for k, v in managers.items()}}
+    # Deals whose owner is not in the team file (left the company, typo) must not vanish from the report.
+    unowned = sorted((a for a in assessed if a["owner"] not in team["reps"]), key=lambda a: (-a["risk"], -a["amount"]))
+    return {"reps": reps, "managers": {k: dict(v) for k, v in managers.items()}, "unowned": unowned}
 
 
 # --- rendering ---------------------------------------------------------------
@@ -174,6 +180,10 @@ def run(opps_path, durations_path, team_path, today: date, as_json: bool = False
         print(render_manager(manager, out), "\n")
     for rep, d in out["reps"].items():
         print(render_rep(rep, d, cfg), "\n")
+    if out["unowned"]:
+        print(f"WARNING: {len(out['unowned'])} deal(s) owned by someone not in the team file, in no digest above:")
+        for d in out["unowned"]:
+            print(f"  {d['name']} (owner {d['owner']!r}, ${d['amount']:,.0f}, risk {d['risk']})")
 
 
 def main() -> None:

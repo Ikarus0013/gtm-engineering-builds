@@ -57,8 +57,8 @@ flowchart TD
 
 1. Each ATS has one public URL pattern. The fetcher is injected, so the demo and tests read fixtures and `--live` uses `urllib`.
 2. Titles are matched against ordered regex lists. Order matters: "Sales Operations" has to hit `revops` before the generic `sales` pattern sees it.
-3. Tools are matched with boundaries on both sides so "Segmentation" is not Segment and "Snowflake-like" is not Snowflake.
-4. The first scan of a company only records a baseline. Otherwise every existing req would be reported as new.
+3. Tools are matched with boundaries on both sides so "Segmentation" is not Segment and "Snowflake-like" is not Snowflake. Names that are also ordinary words (Outreach, Clay, Segment, Apollo, Gong, Looker, Stripe, Intercom) must be capitalized and not open a sentence, so "cold outreach" does not fire. That trades a few missed mentions for far fewer false ones.
+4. The first scan of a company only records a baseline, even when the board is empty. Otherwise every existing req would be reported as new.
 5. New reqs are grouped by function. Three or more in one diff is a spike. A function never seen at that company before is a first hire, which often means a team is being founded and tooling is about to be chosen.
 6. If at least three reqs and half the board disappear at once, that is `reqs_pulled`: either a hiring freeze or a batch fill. Both change how you approach the account.
 

@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Callable
+from urllib.request import Request, urlopen
 
 EMAIL_RE = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
 REVIEW_BELOW = 0.6  # confidence under this goes to the LLM hook, or to a human
@@ -25,9 +27,11 @@ BOUNCE = r"mailer-daemon|postmaster@|undeliverable|delivery status notification|
 UNSUB = r"\bunsubscribe\b|remove me|take me off|stop (e-?mailing|contacting|sending|messaging)|" \
         r"do(n'?t| not) (contact|e-?mail|message) me|opt(ing)? (me )?out|no more e-?mails|leave me alone|" \
         r"(delete|erase) my (data|details|information)|report(ed|ing)? (this|you) as spam"
-OOO = r"out of (the )?office|automatic reply|auto-?reply|on (annual |parental |maternity |paternity |sick )?leave|" \
+OOO = r"\b(?:out of (the )?office|automatic reply|auto-?reply|on (annual |parental |maternity |paternity |sick )?leave|" \
       r"on (vacation|holiday|pto)|away from (my desk|the office)|limited access to e-?mail|currently away|" \
-      r"i('m| am| will be) (away|out|travell?ing)"
+      r"i('m| am| will be) (away|out|travell?ing))\b"
+# "not really interested", "no longer interested": rewritten to "not interested" before scoring
+NEGATED_INTEREST = r"\b(?:not|no|never|isn'?t|aren'?t|wasn'?t)\s+(?:\w+\s+){0,2}interested\b|\buninterested\b"
 
 SCORED = {  # label -> [(pattern, weight)]; listed in tie-break order
     "referral": [(r"\b(cc'?ing|cc'?d|copying|looping in|adding)\b", 3),
@@ -71,7 +75,9 @@ ROUTES = {  # label -> (Slack channel or None, action, event to send to the orch
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()
 NUMBER_WORDS = {"a": 1, "one": 1, "two": 2, "a couple of": 2, "three": 3, "a few": 3, "four": 4, "six": 6}
-MONTH_RE = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+# Whole month names only: "3 marketing tools" must not read as 3 March.
+MONTH_RE = (r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\b\.?")
+RECENT_PAST_DAYS = 60  # a date this recently passed is "already happened", not "next year"
 
 
 def clean(body: str) -> str:
@@ -86,6 +92,8 @@ def clean(body: str) -> str:
         s = ln.strip().lower()
         signoff = re.fullmatch(r"(best|regards|kind regards|best regards|warm regards|thanks|thank you|"
                                r"many thanks|cheers|sincerely|all the best)[,.!]?", s)
+        # "Thanks,\nPlease remove me." opens with a sign-off word: only cut when something came before it.
+        signoff = signoff and any(prev.strip() for prev in lines[:i])
         if s == "--" or s.startswith(("sent from my ", "get outlook for")) or (signoff and len(lines) - i <= 7):
             lines = lines[:i]
             break
@@ -107,11 +115,15 @@ def find_date(text: str, today: date) -> date | None:
         if year:
             return _safe(int(year) + (2000 if len(year) == 2 else 0), month, day)
         d = _safe(today.year, month, day)
-        return _safe(today.year + 1, month, day) if d and d < today else d
+        if d and d < today - timedelta(days=RECENT_PAST_DAYS):  # "back Jan 5" said in November
+            return _safe(today.year + 1, month, day)
+        return d
 
     for m in re.finditer(r"(\d{4})-(\d{2})-(\d{2})", t):
         found.append((m.start(), _safe(int(m[1]), int(m[2]), int(m[3]))))
     for m in re.finditer(r"(?<![\d-])(\d{1,2})([./])(\d{1,2})(?:[./](\d{2,4}))?(?![\d-])", t):
+        if m[0] == "24/7":  # "24/7 coverage" is not 24 July
+            continue
         a, b = int(m[1]), int(m[3])
         day_first = m[2] == "." or a > 12  # 15.03 and 15/03 are day-first; 03/15 is US style
         found.append((m.start(), roll(a if not day_first else b, b if not day_first else a, m[4])))
@@ -183,10 +195,16 @@ def classify(message: dict, today: date, llm: Callable[[str, list], str] | None 
                       erasure_request=bool(re.search(r"(delete|erase) my|gdpr", low)))
     elif re.search(OOO, header + " " + low, re.I):
         back = parse_return_date(text, today)
-        result.update(label="ooo", confidence=0.9, return_date=back,
-                      resume_on=next_business_day(back) if back else next_business_day(today + timedelta(days=7)))
+        if back and back > today:
+            resume = next_business_day(back)
+        elif back:                       # stale auto-reply: they are already back
+            resume = next_business_day(today)
+        else:
+            resume = next_business_day(today + timedelta(days=7))
+        result.update(label="ooo", confidence=0.9, return_date=back, resume_on=resume)
     else:
-        scores = {label: sum(w for pattern, w in rules if re.search(pattern, text, re.I))
+        scoring = re.sub(NEGATED_INTEREST, "not interested", text, flags=re.I)
+        scores = {label: sum(w for pattern, w in rules if re.search(pattern, scoring, re.I))
                   for label, rules in SCORED.items()}
         if scores["referral"] <= 1:  # an email address alone is not a referral
             scores["referral"] = 0
@@ -197,34 +215,59 @@ def classify(message: dict, today: date, llm: Callable[[str, list], str] | None 
         if top:
             result.update(label=best, confidence=round(top / (top + second + 1), 2))
         if result["confidence"] < REVIEW_BELOW:
-            if llm is not None:
-                result.update(label=llm(text, list(ROUTES)), source="llm", confidence=REVIEW_BELOW)
-            else:
+            guess = llm(text, list(ROUTES)) if llm is not None else None
+            if guess in ROUTES:
+                result.update(label=guess, source="llm", confidence=REVIEW_BELOW)
+            else:                        # no model, or it answered with a label we do not know
                 result["needs_review"] = True
     if result["label"] in ("referral", "wrong_person", "ooo"):
         result["referral"] = extract_referral(text, message.get("from", ""))
     if result["label"] == "not_now":
-        result["snooze_until"] = find_date(text, today) or today + timedelta(days=90)
+        when = find_date(text, today)
+        result["snooze_until"] = when if when and when > today else today + timedelta(days=90)
     return result
 
 
-def route(message: dict, result: dict, post: Callable[[dict], None] = lambda payload: None) -> dict:
-    """Decide what happens next and post a Slack-shaped payload when a human should see it."""
-    channel, action, event = ROUTES[result["label"]]
+def escape(text: str) -> str:
+    """Slack mrkdwn control characters. Without this a reply containing <!channel> pings the workspace."""
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def route(message: dict, result: dict, post: Callable[[dict], None] = lambda payload: None,
+          channels: dict | None = None) -> dict:
+    """Decide what happens next and post a Slack-shaped payload when a human should see it.
+    `channels` overrides the default channel per label, e.g. {"positive": "#ae-inbox", "review": "#ops"}."""
+    channels = channels or {}
+    default_channel, action, event = ROUTES[result["label"]]
+    channel = channels.get(result["label"], default_channel)
     if result["needs_review"]:
-        channel = "#reply-review"
+        channel = channels.get("review", "#reply-review")
     out = {"action": action, "event": event, "channel": channel}
     for key in ("return_date", "resume_on", "snooze_until", "referral", "erasure_request"):
         if result.get(key):
             out[key] = result[key].isoformat() if isinstance(result[key], date) else result[key]
     if channel:
         flag = " (low confidence, please check)" if result["needs_review"] else ""
+        sender = escape(message.get("from", "?"))
+        quoted = escape(result["text"][:280]).replace("\n", "\n>")
         post({"channel": channel,
-              "text": f"{result['label']} reply from {message.get('from', '?')}{flag}",
+              "text": f"{result['label']} reply from {sender}{flag}",
               "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text":
                           f"*{result['label']}* ({result['confidence']:.0%}){flag}\n"
-                          f"*From:* {message.get('from', '?')}\n>{result['text'][:280]}"}}]})
+                          f"*From:* {sender}\n>{quoted}"}}]})
     return out
+
+
+def slack_webhook_poster(url: str, send=urlopen) -> Callable[[dict], None]:
+    """post= function for a Slack incoming webhook. A webhook is bound to one channel, so Slack
+    ignores the payload's channel: create one webhook per channel if you need several."""
+    if not url.startswith("https://"):
+        raise ValueError("Slack webhook URL must be https")
+
+    def post(payload: dict) -> None:
+        body = json.dumps({"text": payload["text"], "blocks": payload["blocks"]}).encode()
+        send(Request(url, data=body, headers={"Content-Type": "application/json"}), timeout=10)
+    return post
 
 
 def demo() -> None:
@@ -248,11 +291,36 @@ def demo() -> None:
     print(f"\n{len(posted)} Slack messages; first payload:\n{json.dumps(posted[0], indent=2)}")
 
 
+def run(path: str, today: date, slack: bool, channels_path: str | None) -> None:
+    channels = json.loads(Path(channels_path).read_text()) if channels_path else None
+    post = (lambda payload: None)
+    if slack:  # explicit opt-in; the URL never lives in a file
+        url = os.environ.get("SLACK_WEBHOOK_URL")
+        if not url:
+            raise SystemExit("--slack needs the SLACK_WEBHOOK_URL environment variable")
+        post = slack_webhook_poster(url)
+    for line in Path(path).read_text().splitlines():
+        if line.strip():
+            msg = json.loads(line)
+            result = classify(msg, today)
+            print(json.dumps({"id": msg.get("id"), "label": result["label"], "confidence": result["confidence"],
+                              **route(msg, result, post=post, channels=channels)}))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_subparsers(dest="cmd", required=True).add_parser("demo")
-    parser.parse_args()
-    demo()
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("demo")
+    c = sub.add_parser("classify", help="classify a JSONL file of {from, subject, body} messages")
+    c.add_argument("jsonl")
+    c.add_argument("--today", default=date.today().isoformat())
+    c.add_argument("--channels", help="JSON file mapping label (or 'review') to a Slack channel")
+    c.add_argument("--slack", action="store_true", help="post to the webhook in $SLACK_WEBHOOK_URL")
+    args = parser.parse_args()
+    if args.cmd == "demo":
+        demo()
+    else:
+        run(args.jsonl, date.fromisoformat(args.today), args.slack, args.channels)
 
 
 if __name__ == "__main__":

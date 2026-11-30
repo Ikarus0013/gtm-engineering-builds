@@ -28,9 +28,15 @@ HYPE = ["act now", "limited time", "100% free", "risk-free", "risk free", "guara
         "don't miss out", "last chance", "special promotion", "no cost", "$$$"]
 OPT_OUT_RE = re.compile(r"unsubscribe|opt[ -]?out|stop (hearing|receiving)|(don'?t|do not|no longer) want to "
                         r"(hear|receive)|reply (with )?[\"']?(stop|no)\b|won'?t (e-?mail|contact|write) (you )?again", re.I)
-ADDRESS_RE = re.compile(r"\b(p\.?o\.? box \d+|\d{1,5}[a-z]? [\w.' -]{2,40}\b(street|st|avenue|ave|road|rd|boulevard|"
-                        r"blvd|drive|dr|lane|ln|way|suite|floor|square|plaza)\b|[\w.' -]{3,40}(straat|laan|weg|"
-                        r"straße|strasse|platz|gracht) \d{1,5})", re.I)
+# A street address: number, one to four capitalised name words, a street type. The capitals matter:
+# "worth 15 minutes to see if there is a better way" is not an address.
+ADDRESS_RE = re.compile(r"\b(?i:p\.?o\.? box) \d+|"
+                        r"\b\d{1,5}[A-Za-z]?,? (?:[A-Z0-9][\w.'-]*,? ){1,4}(?i:street|st|avenue|ave|road|rd|boulevard|"
+                        r"blvd|drive|dr|lane|ln|way|square|plaza|parkway|pkwy|court|ct|place|pl|highway|hwy)\b|"
+                        r"\b[A-Z][\w.'-]*(?i:straat|laan|weg|straße|strasse|platz|gracht|plein|kade|singel|allee|gasse)"
+                        r" \d{1,5}|"
+                        r"\b\d{1,5},? (?i:rue|avenue|boulevard|chemin|via|calle|avenida|rua|piazza) [A-Za-z]")
+VARIANT_CAP = 50  # spintax variants checked per step; beyond this the linter says so
 LIMITS = {"subject_chars": 60, "body_words": 150, "body_words_min": 20, "grade": 10, "links": 2, "exclaims": 2}
 SEVERITY_ORDER = {"error": 0, "warn": 1, "info": 2}
 
@@ -200,24 +206,44 @@ def check_content(step: int, subject: str, body: str, footer: str) -> list[Issue
 
 
 def lint(sequence: dict, contacts: list[dict]) -> list[Issue]:
+    steps = sequence.get("steps") or []
+    if not steps:
+        return [Issue(0, "body", "error", "no-steps", "sequence has no steps")]
     sender = sequence.get("sender", {})
     footer_raw = sequence.get("footer", "")
     sample = {**sender, **(contacts[0] if contacts else {})}
+    fill = lambda text: MERGE_RE.sub(lambda m: str(sample.get(m.group(1)) or m.group(2) or "").strip(), text)
     issues: list[Issue] = []
-    for i, step in enumerate(sequence["steps"], start=1):
+    for i, step in enumerate(steps, start=1):
         for fld in ("subject", "body"):
             issues += check_tags(i, fld, step.get(fld, ""), contacts, sender)
         issues += [Issue(i, "body", x.severity, x.code, "footer: " + x.message)
                    for x in check_tags(i, "body", footer_raw, contacts, sender)]
-        issues += check_content(i, render(step.get("subject", ""), sample), render(step.get("body", ""), sample),
-                                render(footer_raw, sample))
+        # Every spintax variant is a different email: a clean first option must not hide a bad second one.
+        subjects = expand(fill(step.get("subject", "")), VARIANT_CAP + 1)
+        bodies = expand(fill(step.get("body", "")), VARIANT_CAP + 1)
+        footers = expand(fill(footer_raw), VARIANT_CAP + 1)
+        total = max(len(subjects), len(bodies), len(footers))
+        checked = min(total, VARIANT_CAP)
+        seen: dict[tuple, list] = {}
+        for v in range(checked):
+            for x in check_content(i, subjects[v % len(subjects)], bodies[v % len(bodies)], footers[v % len(footers)]):
+                seen.setdefault((x.field, x.code), [x, 0])[1] += 1
+        for x, count in seen.values():
+            if count < checked:
+                x.message += f" (in {count} of {checked} variants)"
+            issues.append(x)
+        if total > VARIANT_CAP:
+            issues.append(Issue(i, "body", "info", "variants-capped",
+                                f"more than {VARIANT_CAP} spintax variants; only the first {VARIANT_CAP} were checked"))
     return sorted(issues, key=lambda x: (x.step, SEVERITY_ORDER[x.severity]))
 
 
 def report(name: str, sequence: dict, issues: list[Issue]) -> str:
     lines = [f"{name}: {sum(i.severity == 'error' for i in issues)} errors, "
              f"{sum(i.severity == 'warn' for i in issues)} warnings"]
-    for n, step in enumerate(sequence["steps"], start=1):
+    lines += [f"  [{i.severity:<5}] {i.code:<20} {i.message}" for i in issues if i.step == 0]
+    for n, step in enumerate(sequence.get("steps") or [], start=1):
         variants = len(expand(MERGE_RE.sub("x", step.get("body", ""))))
         lines.append(f"  step {n}: {variants} body variant{'s' if variants != 1 else ''}")
         lines += [f"    [{i.severity:<5}] {i.field:<7} {i.code:<20} {i.message}" for i in issues if i.step == n]

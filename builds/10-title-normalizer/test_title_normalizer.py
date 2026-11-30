@@ -88,5 +88,23 @@ class TitleTest(unittest.TestCase):
         self.assertEqual(rep["top_unmatched"][0], ("Ninja", 2))
 
 
+    def test_audit_regressions(self):
+        import csv, os, tempfile
+        from title_normalizer import run_batch
+        self.assertEqual(classify("It is what it is", PERSONAS)["function"], "unknown")
+        for title in ("IT Manager", "it manager", "Head of IT"):
+            self.assertEqual(classify(title, PERSONAS)["function"], "it")
+        self.assertEqual(classify("Account Director", PERSONAS)["function"], "sales")
+        with tempfile.TemporaryDirectory() as tmp:
+            src, out = os.path.join(tmp, "in.csv"), os.path.join(tmp, "out.csv")
+            with open(src, "w") as fh:
+                fh.write("name,title\n")
+            import contextlib, io
+            with contextlib.redirect_stdout(io.StringIO()):
+                run_batch(src, "title", PERSONAS, out, show=False)   # header-only file must not crash
+            with open(out, newline="") as fh:
+                self.assertEqual(next(csv.reader(fh))[:2], ["name", "title"])
+
+
 if __name__ == "__main__":
     unittest.main()

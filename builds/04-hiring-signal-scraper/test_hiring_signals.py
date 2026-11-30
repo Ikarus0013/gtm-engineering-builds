@@ -97,6 +97,32 @@ class HiringSignalsTest(unittest.TestCase):
         self.assertEqual([s["signal"] for s in scan(tracker, watch, down, D2)], ["fetch_failed"])
         self.assertEqual(tracker.open_by_function("a.example"), {"sales": 1})
 
+    def test_reqs_pulled_fires_once_not_on_every_later_scan(self):
+        tr = HiringTracker()
+        tr.update("g.example", [job(str(i), "Account Executive") for i in range(5)], D1)
+        left = [job("0", "Account Executive")]
+        first = [s["signal"] for s in tr.update("g.example", left, D2)]
+        again = [s["signal"] for s in tr.update("g.example", left, D2)]
+        self.assertEqual((first, again), (["reqs_pulled"], []))
+
+    def test_common_words_are_not_tools(self):
+        self.assertEqual(extract_tools("cold outreach to a segment; clay pots. Segment the list by stripe color"), [])
+        self.assertEqual(extract_tools("Stack: Salesforce, Outreach, Clay and SEGMENT-free hubspot"),
+                         ["Salesforce", "HubSpot", "Outreach", "Clay"])
+
+    def test_empty_first_scan_is_the_baseline(self):
+        tr = HiringTracker()
+        self.assertEqual(tr.update("e.example", [], D1)[0]["signal"], "baseline")
+        signals = [s["signal"] for s in tr.update("e.example", [job(str(i), "SDR") for i in range(5)], D2)]
+        self.assertIn("hiring_spike", signals)
+
+    def test_seniority_traps(self):
+        self.assertEqual(classify("Internal Tools Engineer")[1], "ic")
+        self.assertEqual(classify("International Account Executive")[1], "ic")
+        self.assertEqual(classify("Marketing Intern")[1], "intern")
+        self.assertEqual(classify("Executive Assistant to the CRO")[1], "ic")
+        self.assertEqual(classify("Assistant to the VP of Sales")[1], "ic")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,10 @@
 import unittest
 
-from signal_engine import DAY, SignalEngine, fingerprint, normalize_event, parse_ts
+import json
+import threading
+import urllib.request
+
+from signal_engine import DAY, SignalEngine, handle_webhook, serve, fingerprint, normalize_event, parse_ts
 
 T0 = parse_ts("2026-11-30T00:00:00Z")
 
@@ -78,6 +82,49 @@ class SignalEngineTest(unittest.TestCase):
                              "ts": "2026-11-30T00:00:00Z", "data": {"tech": "HubSpot"}})
         self.assertEqual((e["type"], e["domain"], e["occurred_at"]), ("tech_install", "acme.example", T0))
         self.assertEqual(len(fingerprint(e)), 40)
+
+    def test_missing_identity_key_does_not_collapse_distinct_events(self):
+        self.assertEqual(self.engine.ingest(ev("job_change", name="Ada")), "stored")
+        self.assertEqual(self.engine.ingest(ev("job_change", name="Bram")), "stored")
+        self.assertEqual(self.engine.ingest(ev("job_change", hired="Cleo")), "stored")
+        self.assertEqual(self.engine.ingest(ev("job_change", hired="Dax")), "stored")
+        self.assertEqual(self.engine.ingest(ev("job_change", hired="Dax")), "duplicate")
+
+    def test_malformed_bodies_are_rejected_not_raised(self):
+        bad = {"type": "funding", "domain": "a.example", "ts": T0, "payload": "Series B"}
+        self.assertTrue(self.engine.ingest(bad).startswith("rejected"))
+        self.assertTrue(self.engine.ingest(["not", "a", "dict"]).startswith("rejected"))
+        self.assertTrue(self.engine.ingest(None).startswith("rejected"))
+
+    def test_scoring_a_past_moment_ignores_events_that_had_not_happened(self):
+        self.engine.ingest(ev("funding", round="A"))
+        self.clock[0] = T0 - 100 * DAY
+        self.assertEqual(self.engine.score("acme.example")["score"], 0)
+
+    def test_webhook_handler_checks_secret_and_reports_outcomes(self):
+        body = json.dumps(ev("funding", round="A")).encode()
+        self.assertEqual(handle_webhook(self.engine, body, {}, "s3cret")[0], 401)
+        self.assertEqual(handle_webhook(self.engine, b"{nope", {}, "")[0], 400)
+        hdr = {"X-Webhook-Secret": "s3cret"}
+        self.assertEqual(handle_webhook(self.engine, body, hdr, "s3cret"), (200, {"outcomes": ["stored"], "alerts": []}))
+        self.assertEqual(handle_webhook(self.engine, body, hdr, "s3cret")[1]["outcomes"], ["duplicate"])
+        batch = json.dumps([ev("job_change", person="Ada"), ev("hiring_spike", function="sales")]).encode()
+        status, out = handle_webhook(self.engine, batch, hdr, "s3cret")
+        self.assertEqual(out["outcomes"], ["stored", "stored"])
+        self.assertEqual(len(out["alerts"]), 1)
+
+    def test_serve_accepts_a_real_post_on_localhost(self):
+        engine = SignalEngine(threshold=50, now=lambda: T0)
+        server = serve(engine, "127.0.0.1", 0)
+        thread = threading.Thread(target=server.handle_request)
+        thread.start()
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/hook",
+                                     data=json.dumps(ev("funding", round="A")).encode(), method="POST")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            out = json.loads(resp.read())
+        thread.join()
+        server.server_close()
+        self.assertEqual(out["outcomes"], ["stored"])
 
 
 if __name__ == "__main__":

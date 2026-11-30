@@ -17,6 +17,8 @@ One list that answers "may we contact this person on this channel?" for every to
 ```bash
 python3 suppression.py demo
 python3 suppression.py add --db suppression.db email someone@example.com unsubscribed --actor maya
+python3 suppression.py add --db suppression.db email someone@example.com not_now --scope email --expires-days 30
+SUPPRESSION_PEPPER=... python3 suppression.py export --db suppression.db    # peppered hashes; set it on every command
 python3 suppression.py check send_list.csv --db suppression.db --channel email   # exit 1 if any row is blocked
 python3 suppression.py export --db suppression.db > suppression_hashes.jsonl
 python3 -m unittest -q
@@ -53,7 +55,7 @@ flowchart LR
     E --> X[export: hashes only] --> I[import into another list]
 ```
 
-1. **Add.** The value is normalised, hashed and stored with its reason, scope and expiry. Defaults come from the `REASONS` table. A masked hint (`q***@pied.example`) is kept for humans, except for erasure requests, which keep nothing but the hash.
+1. **Add.** The value is normalised, hashed and stored with its reason, scope and expiry. Defaults come from the `REASONS` table. A masked hint (`q***@pied.example`) is kept for humans, except for erasure requests, which keep nothing but the hash and also blank the hint on every other entry for the same person. Adding an entry that already exists can only widen it (broader scope, later expiry); permanent reasons refuse a custom scope or expiry unless `force=True`, and forced changes are audited as `add_forced`.
 2. **Check.** A contact produces several candidate keys: the email, its domain and each parent domain down to the registrable one, any explicit domain, and the account ID. Each is hashed and looked up. Entries that have expired or apply to another channel are ignored.
 3. **Bulk check.** `check_list` splits a send list in two and logs one audit line with the counts.
 4. **Share.** `export` emits hash, reason, scope and expiry. `import_hashed` merges such a file into another list. Both sides must use the same pepper for hashes to match.
@@ -111,6 +113,9 @@ flowchart LR
 | Someone "cleans up" the list and deletes unsubscribes | Permanent reasons need `force=True`; forced removals are audited |
 | A "not now" blocks someone forever | 90-day expiry by default |
 | A domain entry for a free-mail provider blocks thousands | Free-mail guard |
+| A domain entry for `co.uk` or `github.io` blocks every organisation under it | Bare TLDs and a short built-in public-suffix list are refused. Load the full Public Suffix List in production |
+| Someone weakens an unsubscribe by re-adding it with a narrow scope or a one-day expiry | Re-adds only widen; permanent reasons refuse scope and expiry without `force` |
+| A typo in the channel (`Email`, `fax`) silently skips channel-scoped entries | The channel is lowercased and validated; unknown channels raise |
 | An export leaks the contact list | Export contains hashes only; use a pepper so they cannot be brute-forced by guessing addresses |
 | Partner's hashes never match | Both sides must normalise the same way and share the pepper: share `normalize` and `digest` with the export |
 | The purge job stops running | `check` ignores expired rows regardless |

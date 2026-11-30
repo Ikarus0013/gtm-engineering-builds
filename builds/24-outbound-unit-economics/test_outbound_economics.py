@@ -84,6 +84,11 @@ class EconomicsTest(unittest.TestCase):
         a = json.loads((Path(__file__).parent / "sample_data" / "assumptions.json").read_text())
         self.assertGreater(model(a)["meetings_held"], 0)
 
+    def test_sensitivity_never_pushes_a_rate_above_one(self):
+        a = with_value(SIMPLE, "rates.show", 0.9)
+        row = sensitivity(a, ["rates.show"])[0]
+        self.assertAlmostEqual(row["cac_if_higher"], model(with_value(a, "rates.show", 1.0))["cac"])
+
 
 if __name__ == "__main__":
     unittest.main()

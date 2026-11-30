@@ -69,7 +69,7 @@ flowchart TD
 | Whose clock | Windows are in the recipient's timezone, caps are counted per UTC day | Open rates depend on the recipient's morning; mailbox providers count volume on their own clock | Your provider resets caps on another clock: change the day key in `_fit` |
 | Placement | Greedy, one send at a time, highest priority first | Easy to reason about and to explain when a rep asks why their email went late | You need a provably optimal fill: model it as an assignment problem |
 | Distribution | Least-loaded mailbox by share of cap used | A warming mailbox with a cap of 5 should not get the same count as one with 40 | You pin prospects to a sender persona: set `mailbox` on every send |
-| Spacing | Minimum gap plus seeded jitter per send, random start offset in the window | Fixed intervals and top-of-the-hour bursts are bot fingerprints | Higher volume per mailbox: lower `min_gap_s`, but look at your caps first |
+| Spacing | Minimum gap plus seeded jitter per send, random start offset in the window | Bursts trip provider rate limits and concentrate risk; spreading sends keeps each mailbox well inside its limits | Higher volume per mailbox: lower `min_gap_s`, but look at your caps first |
 | Domain throttle | Max 3 per recipient domain per recipient-local day, across all mailboxes | Several cold emails to one company on one morning get you reported by their IT | Enterprise ABM with deliberate multi-threading: raise it for named accounts |
 | Warmup | Linear ramp stored on the mailbox | Simple and conservative. The ramp is the single biggest lever on new-domain reputation | Your warmup tool reports a daily allowance: read the cap from it |
 | Overflow | Carried over with a reason, never dropped or squeezed in | The reason tells you whether to add mailboxes, extend the horizon or thin a list | Sends expire (event invites): add a `not_after` field and drop past it |
@@ -91,6 +91,9 @@ flowchart TD
 - Check the suppression list (build 17) right before the actual send, not at planning time.
 
 ## Failure modes
+
+- **Bad timezone on a row.** A send whose `tz` is not a known IANA zone is carried over with the reason `unknown timezone`, and the rest of the queue is still planned.
+- **Start time offsets.** `--start` is read as UTC unless it carries an offset (`+02:00`, `Z`), in which case it is converted.
 
 - **Wrong timezone.** A bad zone guess sends at 03:00 local. Track reply rate by local send hour to catch it, and default unknowns to the account's HQ zone.
 - **Planning against stale caps.** If another tool also sends from the same mailbox, the plan overshoots. One system must own the cap.

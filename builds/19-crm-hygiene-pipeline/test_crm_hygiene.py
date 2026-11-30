@@ -135,6 +135,29 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(out["summary"]["duplicate_accounts"], 1)
         self.assertEqual(len(accounts), 2)  # dry run: inputs untouched
 
+    def test_lone_contact_on_a_merged_account_is_repointed(self):
+        accounts = [acct("A1", "Acme", "acme.example"),
+                    {**acct("A2", "ACME Inc", "acme.example"), "created_at": "2025-01-01"}]
+        out = run_pipeline(accounts, [contact("C1", "Ada Quill", "ada@acme.example", "A2")], [], TODAY)
+        self.assertEqual(out["contact_repoints"], [{"contact": "C1", "from": "A2", "to": "A1"}])
+
+    def test_lead_matches_through_a_merged_away_domain(self):
+        accounts = [acct("A1", "Globex Logistics GmbH", "globex.example"),
+                    {**acct("A2", "Globex Logistics", "globex-logistics.example"), "created_at": "2025-01-01"}]
+        out = run_pipeline(accounts, [], [{"id": "L1", "email": "x@globex-logistics.example", "company": ""}], TODAY)
+        self.assertEqual(out["account_merges"][0]["master"], "A1")
+        self.assertEqual((out["lead_matches"][0]["account"], out["lead_matches"][0]["method"]), ("A1", "domain"))
+
+    def test_free_mail_domain_never_merges_accounts(self):
+        groups = find_duplicate_accounts([acct("A1", "Quill Consulting", "gmail.com"),
+                                          acct("A2", "Larkin Design", "gmail.com")])
+        self.assertEqual(groups, [])
+
+    def test_undated_record_does_not_become_master(self):
+        group = {"records": [{**acct("A1", "Acme", "acme.example"), "created_at": ""},
+                             acct("A2", "Acme", "acme.example")], "evidence": {}}
+        self.assertEqual(merge_plan(group)["master"], "A2")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,7 @@
 
 An open catalog of the systems GTM engineers build, each one implemented from scratch so you can run it, read it and adapt it.
 
-Outbound is an infrastructure problem before it is a copy problem. This repo is the infrastructure: 25 working reference builds and a backlog of 25 more ideas waiting for a contributor.
+Outbound is an infrastructure problem before it is a copy problem. This repo is the infrastructure: 25 working reference builds and a backlog of 26 more ideas waiting for a contributor.
 
 **Everything here is free to run.** Python standard library only. No `pip install`, no API keys, no paid data. Every build runs offline on synthetic sample data, and several can also pull from free public sources with a `--live` flag.
 
@@ -29,7 +29,7 @@ Each build has the same shape: one runnable Python file, tests, sample data, and
 
 | # | Build | What it does |
 |---|---|---|
-| 01 | [Signal Detection Engine](builds/01-signal-detection-engine) | Ingests job-change, funding, hiring and intent events; dedupes; scores accounts with weights, time decay and signal stacking |
+| 01 | [Signal Detection Engine](builds/01-signal-detection-engine) | Receives job-change, funding, hiring and intent webhooks; dedupes; scores accounts with weights, time decay and signal stacking |
 | 02 | [Champion Tracker](builds/02-champion-tracker) | Detects past-customer job moves, maps warm intros, queues re-engagement |
 | 03 | [Website Visitor De-anonymizer](builds/03-website-visitor-deanonymizer) | Reverse IP to company, filters ISPs and bots, scores sessions, alerts the account owner |
 | 04 | [Hiring Signal Scraper](builds/04-hiring-signal-scraper) | Reads public job boards, classifies roles, extracts tools mentioned, detects hiring spikes |
@@ -50,7 +50,7 @@ Each build has the same shape: one runnable Python file, tests, sample data, and
 
 | # | Build | What it does |
 |---|---|---|
-| 12 | [Inbox Infrastructure Stack](builds/12-inbox-infrastructure-stack) | Sizes domains and mailboxes, generates DNS records and warmup ramps, audits SPF/DKIM/DMARC |
+| 12 | [Inbox Infrastructure Stack](builds/12-inbox-infrastructure-stack) | Sizes domains and mailboxes, spreads sends across them, generates DNS records and warmup ramps, audits SPF/DKIM/DMARC, runs seed-inbox placement tests |
 | 13 | [Deliverability Monitor](builds/13-deliverability-monitor) | Tracks bounce and complaint rates, parses DSN codes, auto-pauses unhealthy mailboxes |
 | 14 | [Multi-Channel Orchestrator](builds/14-multi-channel-orchestrator) | Sequence state machine across email, LinkedIn tasks and calls with cross-channel suppression |
 | 15 | [Reply Classifier](builds/15-reply-classifier) | Tags reply intent, parses out-of-office return dates, routes to Slack |
@@ -139,7 +139,7 @@ flowchart LR
 
 ## What's next
 
-[docs/backlog.md](docs/backlog.md) lists 25 more builds that are specified but not written: competitor change monitors, PQL scoring, forecast models, meeting prep briefs, AI-search visibility tracking and more. Each has a scope, free data sources and a definition of done. Pick one and open a PR. See [CONTRIBUTING.md](CONTRIBUTING.md).
+[docs/backlog.md](docs/backlog.md) lists 26 more builds that are specified but not written: competitor change monitors, PQL scoring, forecast models, meeting prep briefs, AI-search visibility tracking and more. Each has a scope and a definition of done, and many name a free data source. Pick one and open a PR. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Using this responsibly
 

@@ -91,13 +91,18 @@ def detect(evidence: dict, signatures: list[dict]) -> list[dict]:
     """Technologies found, each with category, combined confidence and the evidence behind it."""
     found = []
     for sig in signatures:
-        hits, miss = [], 1.0
+        hits, by_family = [], {}
         for check in sig["checks"]:
             matched = _matches(check, evidence)
             if matched:
                 hits.append({"where": check["where"], "match": matched[:80]})
-                miss *= 1 - check["confidence"]            # independent evidence combines as noisy-OR
+                # A script URL is part of the HTML, so html + script are one piece of evidence, not two.
+                family = "page" if check["where"] in ("html", "script") else check["where"]
+                by_family[family] = max(by_family.get(family, 0), check["confidence"])
         if hits:
+            miss = 1.0
+            for conf in by_family.values():                # independent families combine as noisy-OR
+                miss *= 1 - conf
             found.append({"name": sig["name"], "category": sig["category"],
                           "confidence": round(1 - miss, 3), "evidence": hits})
     return sorted(found, key=lambda t: (t["category"], t["name"]))
@@ -109,15 +114,37 @@ def scan(domain: str, fetch, resolver, signatures: list[dict], min_confidence: f
     return {"domain": domain, "technologies": techs, "errors": evidence["errors"]}
 
 
+def _blind(snapshot: dict) -> set[str]:
+    """Evidence sources a snapshot could not see because the fetch or lookup failed."""
+    blind = set()
+    for err in snapshot.get("errors", []):
+        if err.startswith("http"):
+            blind |= {"html", "script", "header", "cookie"}
+        elif err.startswith("dns "):
+            blind.add(err.split()[1].lower())
+    return blind
+
+
 def diff(old: dict, new: dict) -> dict:
-    """Installs and removals between two snapshots, grouped so replacements in a category stand out."""
+    """Installs and removals between two snapshots. A change that rests on a source one snapshot
+    failed to read is reported as unverified, not as an install or removal."""
     before = {t["name"]: t for t in old["technologies"]}
     after = {t["name"]: t for t in new["technologies"]}
-    added = [after[n] for n in after if n not in before]
-    removed = [before[n] for n in before if n not in after]
-    replaced = [{"category": a["category"], "from": r["name"], "to": a["name"]}
-                for r in removed for a in added if a["category"] == r["category"]]
-    return {"added": added, "removed": removed, "replaced": replaced}
+
+    def split(techs: list[dict], blind: set[str]) -> tuple[list, list]:
+        unsure = [t for t in techs if blind & {e["where"] for e in t["evidence"]}]
+        return [t for t in techs if t not in unsure], unsure
+
+    added, unsure_added = split([after[n] for n in after if n not in before], _blind(old))
+    removed, unsure_removed = split([before[n] for n in before if n not in after], _blind(new))
+    replaced = []
+    for category in sorted({t["category"] for t in added} & {t["category"] for t in removed}):
+        a = [t for t in added if t["category"] == category]
+        r = [t for t in removed if t["category"] == category]
+        if len(a) == 1 and len(r) == 1:                    # only a clean one-for-one swap is a replacement
+            replaced.append({"category": category, "from": r[0]["name"], "to": a[0]["name"]})
+    return {"added": added, "removed": removed, "replaced": replaced,
+            "unverified": unsure_added + unsure_removed}
 
 
 # --- I/O: live and fixture ---------------------------------------------------------
@@ -167,6 +194,8 @@ def show_diff(d: dict) -> None:
     for t in d["removed"]:
         if t["name"] not in swapped:
             print(f"  REMOVED   {t['category']}: {t['name']}")
+    for t in d.get("unverified", []):
+        print(f"  UNVERIFIED {t['category']}: {t['name']} (a snapshot could not read this source)")
 
 
 def main() -> None:

@@ -1,0 +1,5 @@
+date,mailbox,text
+2026-11-11,bram@getacme.example,550 5.1.1 The email account that you tried to reach does not exist.
+2026-11-12,bram@getacme.example,550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found by SMTP address lookup
+2026-11-12,bram@getacme.example,"550 5.7.515 Access denied, sending domain getacme.example does not meet the required authentication level."
+2026-11-12,ada@getacme.example,421 4.7.0 Temporary rate limit exceeded for this sender. Try again later.

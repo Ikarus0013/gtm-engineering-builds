@@ -14,6 +14,7 @@ import csv
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 DATA = Path(__file__).parent / "sample_data"
@@ -21,12 +22,17 @@ SMOOTHING = 0.5  # pseudo-count per bucket so empty buckets do not produce infin
 
 
 # --- scoring -----------------------------------------------------------------
+def tokens(raw) -> list[str]:
+    """'Salesforce | HubSpot' and 'salesforce,hubspot' are the same set."""
+    return [t.strip() for t in re.split(r"[|,;]", str(raw or "").lower()) if t.strip()]
+
+
 def bucket(cfg: dict, raw) -> str:
     """Map a raw value to the bucket label the scorecard is keyed on."""
     raw = str(raw if raw is not None else "").strip().lower()
     if cfg["type"] == "band":
         try:
-            n = float(raw)
+            n = math.floor(float(raw.replace(",", "").replace(" ", "")))  # "1,200" and 10.5 are real CRM values
         except ValueError:
             return "unknown"
         for band in cfg["bands"]:
@@ -39,7 +45,7 @@ def bucket(cfg: dict, raw) -> str:
 def attr_score(cfg: dict, raw) -> tuple[float, str]:
     """Return (score 0..1, human-readable bucket) for one attribute."""
     if cfg["type"] == "set":
-        items = [t for t in str(raw or "").lower().split("|") if t]
+        items = tokens(raw)
         hits = [t for t in items if cfg["scores"].get(t, 0) > 0]
         return min(1.0, sum(cfg["scores"][t] for t in hits)), "+".join(hits) or "none"
     label = bucket(cfg, raw)
@@ -79,7 +85,7 @@ def auc(scores: list[float], labels: list[bool]) -> float:
 
 def backtest(deals: list[dict], config: dict) -> dict:
     scored = [(score_account(d, config), d["outcome"] == "won") for d in deals]
-    base = sum(w for _, w in scored) / len(scored)
+    base = sum(w for _, w in scored) / len(scored) if scored else 0.0
     tiers = []
     for tier in ("A", "B", "C", "D"):
         outcomes = [w for s, w in scored if s["tier"] == tier]
@@ -114,14 +120,17 @@ def fit(deals: list[dict], config: dict) -> dict:
     Together the weighted sum is a naive-Bayes log-odds score on a 0-100 scale.
     Information value (IV) is reported per attribute as a diagnostic.
     """
+    outcomes = {d["outcome"] == "won" for d in deals}
+    if outcomes != {True, False}:
+        raise ValueError("fit needs at least one won and one lost deal")
     fitted = copy.deepcopy(config)
     ivs, spreads = {}, {}
     for name, cfg in fitted["attributes"].items():
         if cfg["type"] == "set":
-            seen = {t for d in deals for t in str(d.get(name) or "").lower().split("|") if t}
+            seen = {t for d in deals for t in tokens(d.get(name))}
             gains, ivs[name] = {}, 0.0
             for item in sorted(seen | set(cfg["scores"])):
-                table, iv = _woe_table(deals, lambda d, i=item: i in str(d.get(name) or "").lower().split("|"))
+                table, iv = _woe_table(deals, lambda d, i=item: i in tokens(d.get(name)))
                 gains[item] = max(0.0, table.get(True, 0.0) - table.get(False, 0.0))
                 ivs[name] += iv
             spreads[name] = sum(gains.values())
@@ -138,6 +147,13 @@ def fit(deals: list[dict], config: dict) -> dict:
     for name, cfg in fitted["attributes"].items():
         cfg["weight"] = round(100 * spreads[name] / total_spread, 1)
         cfg["iv"] = round(ivs[name], 3)
+    # Fitted scores live on a different scale, so the hand-set cut-offs no longer mean the same thing.
+    # Keep each tier the same share of deals it had before: the cut-off moves, the tier size does not.
+    old = sorted((score_account(d, config)["score"] for d in deals), reverse=True)
+    new = sorted((score_account(d, fitted)["score"] for d in deals), reverse=True)
+    for tier, floor in config["tiers"].items():
+        share = sum(1 for s in old if s >= floor)
+        fitted["tiers"][tier] = new[share - 1] if share else round(new[0] + 0.1, 1)
     return fitted
 
 

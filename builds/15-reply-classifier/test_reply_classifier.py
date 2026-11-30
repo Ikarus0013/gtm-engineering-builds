@@ -148,5 +148,54 @@ class RouteTest(unittest.TestCase):
         self.assertIsNone(extract_referral("you can reach me at ada@acme.example", "ada@acme.example"))
 
 
+
+class AuditRegressionTest(unittest.TestCase):
+    def test_reply_opening_with_a_signoff_word_is_not_deleted(self):
+        self.assertEqual(label("Thanks,\nPlease remove me from your list.")["label"], "unsubscribe")
+
+    def test_ooo_needs_whole_words(self):
+        for body in ("I'm outsourcing this to an agency", "I am outraged that you emailed me."):
+            self.assertNotEqual(label(body)["label"], "ooo")
+
+    def test_negated_interest_is_an_objection(self):
+        for body in ("We're not really interested.", "We are no longer interested", "Honestly uninterested."):
+            self.assertEqual(label(body)["label"], "objection", body)
+        self.assertEqual(label("Yes, interested. Send details.")["label"], "positive")
+
+    def test_dates_do_not_match_inside_ordinary_text(self):
+        r = label("We are evaluating 3 marketing tools, circle back next quarter")
+        self.assertEqual(r["snooze_until"], date(2027, 1, 1))
+        self.assertEqual(label("We have 24/7 coverage; maybe later")["snooze_until"], date(2027, 2, 28))
+        self.assertEqual(find_date("back on 3 March", TODAY), date(2027, 3, 3))
+
+    def test_stale_out_of_office_resumes_now_not_next_year(self):
+        r = label("Out of office until Nov 28")
+        self.assertEqual((r["return_date"], r["resume_on"]), (date(2026, 11, 29), date(2026, 12, 1)))
+        self.assertEqual(label("Out of office until Jan 5")["return_date"], date(2027, 1, 6))
+
+    def test_unknown_llm_label_goes_to_review_instead_of_crashing(self):
+        r = label("hmm", llm=lambda text, labels: "spam")
+        self.assertEqual((r["label"], r["needs_review"]), ("unclear", True))
+        route({"from": "a@b.example"}, r)
+
+    def test_slack_text_is_escaped_and_channels_are_configurable(self):
+        posted = []
+        msg = {"from": "a@b.example", "subject": "Re: hi", "body": "Interested <!channel> & more"}
+        out = route(msg, classify(msg, TODAY), post=posted.append, channels={"positive": "#ae-inbox"})
+        self.assertEqual(out["channel"], "#ae-inbox")
+        text = posted[0]["blocks"][0]["text"]["text"]
+        self.assertIn("&lt;!channel&gt; &amp; more", text)
+        self.assertNotIn("<!channel>", text)
+
+    def test_slack_webhook_poster_sends_json_without_a_network(self):
+        from reply_classifier import slack_webhook_poster
+        sent = []
+        post = slack_webhook_poster("https://hooks.slack.example/T/B/x", send=lambda req, timeout: sent.append(req))
+        post({"channel": "#x", "text": "hi", "blocks": []})
+        self.assertEqual(json.loads(sent[0].data), {"text": "hi", "blocks": []})
+        with self.assertRaises(ValueError):
+            slack_webhook_poster("http://insecure.example")
+
+
 if __name__ == "__main__":
     unittest.main()

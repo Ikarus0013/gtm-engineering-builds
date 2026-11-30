@@ -17,9 +17,9 @@ def co(domain, industry="saas", employees=100, region="na", tech="salesforce", c
 class TamTest(unittest.TestCase):
     def test_domain_normalisation_and_dedupe(self):
         self.assertEqual(norm_domain("https://www.Acme.example/about?x=1"), "acme.example")
-        rows, removed = dedupe([co("acme.example"), co("WWW.acme.example"), co("")])
+        rows, removed, blank = dedupe([co("acme.example"), co("WWW.acme.example"), co(""), co(" ")])
         self.assertEqual([r["domain"] for r in rows], ["acme.example"])
-        self.assertEqual(removed, 2)
+        self.assertEqual((removed, blank), (1, 2))  # blank domains are not duplicates of each other
 
     def test_icp_filter_reports_first_failed_reason(self):
         icp = CONFIG["icp"]
@@ -77,6 +77,22 @@ class TamTest(unittest.TestCase):
         self.assertFalse(domains & {"initech.example", "hooli.example", "stark.example", "aperture.example"})
         self.assertEqual(len(result["best_customers"]), 4)
         self.assertNotIn("wayne.example", result["best_customers"])  # lowest ARR is not a seed
+
+    def test_customers_outside_the_universe_warn_or_seed_from_their_own_row(self):
+        universe = [co("a.example"), co("b.example")]
+        bare = build(universe, [{"domain": "gone.example", "arr": "100"}], [], CONFIG)
+        self.assertTrue(bare["warnings"])
+        self.assertEqual(bare["best_customers"], [])
+        rich = build(universe, [dict(co("gone.example"), arr="100")], [], CONFIG)
+        self.assertEqual((rich["warnings"], rich["best_customers"]), ([], ["gone.example"]))
+        self.assertGreater(rich["accounts"][0]["lookalike_score"], 0)
+
+    def test_messy_numbers_do_not_crash(self):
+        cov = coverage([co("a.example", contacts="3.0"), co("b.example", contacts=""), co("c.example", contacts="x")],
+                       CONFIG["coverage"])
+        self.assertEqual(cov["accounts_with_no_contact"], 2)
+        score, _ = lookalike(co("a.example"), [co("b.example")], {**CONFIG["lookalike"], "top_k": 0})
+        self.assertGreater(score, 0)
 
 
 if __name__ == "__main__":

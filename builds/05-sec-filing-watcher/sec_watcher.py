@@ -51,8 +51,12 @@ INITIATIVES = {
     "consolidation": r"consolidat|integrat(e|ion) of|vendor rationalization",
     "digital": r"digital transformation|moderniz|cloud migration",
 }
-ARRIVE = re.compile(r"appoint|named|elected|join(ed|s)?\b|hired", re.I)
-DEPART = re.compile(r"resign|retire|terminat|depart|step(ped|s)? down|separation", re.I)
+ARRIVE = re.compile(r"\bappoint|\bnamed\b|\belected\b|\bjoin(ed|s)?\b|\bhired\b", re.I)
+DEPART = re.compile(r"\bresign|\bretire|\bdepart(ed|s|ure|ing)?\b|\bstep(ped|s|ping)? down|\bwas terminated\b|"
+                    r"\btermination of (his|her|their) employment|\bceased to serve|\bseparation (agreement|from)", re.I)
+# Boilerplate that contains the trigger words without describing a move.
+NOT_A_MOVE = re.compile(r"named executive officers?", re.I)
+MAX_DOC_ATTEMPTS = 3
 
 
 def parse_submissions(raw: str) -> tuple[str, list[dict]]:
@@ -90,7 +94,7 @@ def scan_initiatives(text: str, patterns: dict = INITIATIVES, max_per_theme: int
 
 
 def exec_direction(text: str) -> str:
-    text = ITEM_HEADING.sub(" ", text)  # the standard 5.02 heading contains both words
+    text = NOT_A_MOVE.sub(" ", ITEM_HEADING.sub(" ", text))  # the standard 5.02 heading contains both words
     arrive, depart = bool(ARRIVE.search(text)), bool(DEPART.search(text))
     return {(True, True): "departure and appointment", (True, False): "appointment",
             (False, True): "departure"}.get((arrive, depart), "")
@@ -102,13 +106,15 @@ class Watcher:
         self.fetch, self.lookback, self.read_documents, self.pause = fetch, lookback_days, read_documents, pause
         self.db = sqlite3.connect(db_path)
         self.db.execute("CREATE TABLE IF NOT EXISTS seen (accession TEXT PRIMARY KEY, cik INTEGER, seen_on TEXT)")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS doc_retry (accession TEXT PRIMARY KEY, cik INTEGER,
+            url TEXT, form TEXT, filed TEXT, attempts INTEGER)""")
 
     def check(self, company: dict, today: date) -> list[dict]:
         cik = int(company["cik"])
         _, filings = parse_submissions(self.fetch(SUBMISSIONS_URL.format(cik=cik)))
         self.pause()
         cutoff = (today - timedelta(days=self.lookback)).isoformat()
-        triggers = []
+        triggers = self._retry_documents(company, cik)
         for f in filings:
             base_form = f["form"].split("/")[0]  # 8-K/A is an amendment to an 8-K
             if base_form not in FORMS or f["filed"] < cutoff:
@@ -123,7 +129,9 @@ class Watcher:
                     text = to_text(self.fetch(url))
                     self.pause()
                 except Exception:
-                    text = ""  # the index entry alone still yields item-code triggers
+                    text = ""  # the index entry alone still yields item-code triggers; excerpts come on retry
+                    self.db.execute("INSERT OR IGNORE INTO doc_retry VALUES (?,?,?,?,?,1)",
+                                    (f["accession"], cik, url, f["form"], f["filed"]))
             found = []
             if base_form == "8-K":
                 codes = [c.strip() for c in f["items"].split(",") if c.strip()]
@@ -141,6 +149,29 @@ class Watcher:
                                  "excerpts": excerpts if n == 0 else []})  # quote a filing once
         self.db.commit()
         return triggers
+
+    def _retry_documents(self, company: dict, cik: int) -> list[dict]:
+        """Documents that failed to download earlier: try again, and send the excerpts as a follow-up."""
+        out = []
+        for acc, url, form, filed, attempts in self.db.execute(
+                "SELECT accession, url, form, filed, attempts FROM doc_retry WHERE cik=?", (cik,)).fetchall():
+            try:
+                excerpts = scan_initiatives(to_text(self.fetch(url)))
+                self.pause()
+            except Exception:
+                if attempts + 1 >= MAX_DOC_ATTEMPTS:
+                    self.db.execute("DELETE FROM doc_retry WHERE accession=?", (acc,))
+                else:
+                    self.db.execute("UPDATE doc_retry SET attempts=attempts+1 WHERE accession=?", (acc,))
+                continue
+            self.db.execute("DELETE FROM doc_retry WHERE accession=?", (acc,))
+            if excerpts:
+                out.append({"company": company.get("name", ""), "domain": company.get("domain", ""), "cik": cik,
+                            "form": form, "item": "", "filed": filed, "trigger": "filing_excerpts",
+                            "detail": "document fetched on retry", "priority": 1,
+                            "play": "Follow-up to an earlier trigger: quotes from the filing", "amendment": "/A" in form,
+                            "url": url, "excerpts": excerpts})
+        return out
 
     def run(self, watchlist: list[dict], today: date) -> list[dict]:
         triggers, errors = [], []

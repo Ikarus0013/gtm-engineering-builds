@@ -1,8 +1,10 @@
 import unittest
 from datetime import date
 
-from research_agent import (Claim, Source, gather, numbers, render, research, rule_based_claims,
-                            sentences, to_text, verify)
+from pathlib import Path
+
+from research_agent import (Claim, FetchRefused, Source, gather, http_get, make_fetch, number_list, numbers,
+                            render, research, rule_based_claims, sentences, to_text, verify)
 
 TODAY = date(2026, 11, 30)
 TEXT = ("As of June 30, 2026 we served 1,840 customers in 14 countries. "
@@ -88,6 +90,75 @@ class PipelineTest(unittest.TestCase):
     def test_html_blocks_and_speaker_labels(self):
         text = to_text("<h1>GTM Engineer</h1><p>We&#39;re hiring.</p><script>x()</script><p>Guest: Our plan is simple. It works.</p>")
         self.assertEqual(sentences(text), ["GTM Engineer", "We're hiring.", "Our plan is simple.", "It works."])
+
+
+class GuardrailRegressionTest(unittest.TestCase):
+    NRR = {"10k": Source("10k", "10-K", "t", "u", date(2026, 9, 15),
+                         "Net revenue retention was 112% for the fiscal year. We served 1,840 customers in 14 countries.")}
+
+    def test_quote_cut_inside_a_number_is_rejected(self):
+        c = claim("Net revenue retention was 11%", "Net revenue retention was 11")
+        self.assertIn("quote_not_in_source", verify(c, self.NRR, TODAY))
+        c = claim("Served 1,840 customers in 1 country", "We served 1,840 customers in 1")
+        self.assertIn("quote_not_in_source", verify(c, self.NRR, TODAY))
+
+    def test_quote_cut_inside_a_word_or_before_percent_is_rejected(self):
+        self.assertIn("quote_not_in_source",
+                      verify(claim("Retention was 112", "Net revenue retention was 112"), self.NRR, TODAY))
+        self.assertIn("quote_not_in_source",
+                      verify(claim("Net revenue retention", "et revenue retention was 112% for"), self.NRR, TODAY))
+
+    def test_numbers_as_words_sign_and_order(self):
+        quote = "Net revenue retention was 112% for the fiscal year"
+        words = claim("Net revenue retention was one hundred thirty-five percent", quote)
+        self.assertIn("number_not_in_quote: 135", verify(words, self.NRR, TODAY))
+        self.assertIn("number_not_in_quote: -112", verify(claim("Net revenue retention was -112%", quote), self.NRR, TODAY))
+        swapped = claim("Served 14 customers in 1,840 countries", "We served 1,840 customers in 14 countries")
+        self.assertEqual(verify(swapped, self.NRR, TODAY), ["numbers_reordered"])
+        self.assertEqual(number_list("fourteen countries, 10-12 reps, one of the best"), ["14", "10", "12"])
+        same = claim("Served customers in fourteen countries", "We served 1,840 customers in 14 countries")
+        self.assertEqual(verify(same, self.NRR, TODAY), [])
+
+    def test_empty_claim_and_future_dated_source(self):
+        quote = "Net revenue retention was 112% for the fiscal year"
+        self.assertIn("empty_claim", verify(claim("", quote), self.NRR, TODAY))
+        self.assertEqual(verify(claim("Net revenue retention was 112%", quote), self.NRR, date(2026, 1, 1)),
+                         ["future_dated_source"])
+
+    def test_sentence_splitter_keeps_common_abbreviations(self):
+        got = sentences("Revenue in the U.S. Grew faster than Acme Corp. Expected vs. Last year. We are pleased.")
+        self.assertEqual(len(got), 2)
+
+
+class FetchTest(unittest.TestCase):
+    def test_live_is_opt_in_and_files_win(self):
+        folder = Path(__file__).parent / "sample_data"
+        manifest = [{"id": "a", "url": "https://acme.example/careers", "file": "careers_page.html"},
+                    {"id": "b", "url": "https://acme.example/feed.xml"}]
+        calls = []
+        get = lambda url, ua: calls.append((url, ua)) or "live body"
+        offline = make_fetch(folder, manifest, get=get)
+        self.assertIn("GTM Engineer", offline("https://acme.example/careers"))
+        with self.assertRaises(FetchRefused):
+            offline("https://acme.example/feed.xml")
+        live = make_fetch(folder, manifest, live=True, user_agent="Me me@mine.example", get=get)
+        self.assertEqual(live("https://acme.example/feed.xml"), "live body")
+        self.assertEqual(calls, [("https://acme.example/feed.xml", "Me me@mine.example")])
+
+    def test_sec_needs_a_user_agent_and_only_http_is_fetched(self):
+        with self.assertRaises(FetchRefused):
+            http_get("https://www.sec.gov/Archives/edgar/data/1/x.htm", None)
+        with self.assertRaises(FetchRefused):
+            http_get("file:///etc/passwd", "x")
+
+    def test_missing_published_date_is_skipped_not_fatal(self):
+        sources, skipped = gather([{"id": "x", "type": "press", "title": "t", "url": "u"}], lambda url: PADDED)
+        self.assertEqual((sources, skipped[0]["reason"]), ([], "missing or invalid published date"))
+
+    def test_feed_with_cdata_and_escaped_html_becomes_text(self):
+        feed = "<rss><item><description><![CDATA[<p>We plan to hire.</p>]]></description>" \
+               "<content>&lt;p&gt;Second block.&lt;/p&gt;</content></item></rss>"
+        self.assertEqual(to_text(feed), "We plan to hire.\nSecond block.")
 
 
 if __name__ == "__main__":

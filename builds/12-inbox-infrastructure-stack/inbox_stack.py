@@ -9,6 +9,7 @@ per mailbox, gradual ramp.
     python3 inbox_stack.py demo
     python3 inbox_stack.py plan --volume 600 --domain acme.example
     python3 inbox_stack.py audit yourdomain.com --live
+    python3 inbox_stack.py placement seeds.json --token plc-7f3a9c21 --live
 """
 from __future__ import annotations
 
@@ -20,6 +21,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Callable
+
+from _placement import FakeIMAP, check_placement, imap_connect, summarize
 
 Resolver = Callable[[str, str], list]  # (name, "TXT" | "MX") -> list of record strings
 
@@ -44,19 +47,56 @@ BRAND_PREFIXES = ("get", "try", "meet", "hello", "team", "with", "go", "use")
 def plan(daily_volume: int, primary_domain: str, per_mailbox_cap: int = 30,
          mailboxes_per_domain: int = 3, headroom: float = 0.2) -> dict:
     """How many mailboxes and domains a daily volume needs at a conservative cap."""
+    if daily_volume < 1 or per_mailbox_cap < 1 or mailboxes_per_domain < 1:
+        raise ValueError("volume, per-mailbox cap and mailboxes per domain must all be at least 1")
     mailboxes = math.ceil(daily_volume * (1 + headroom) / per_mailbox_cap)
     domains = math.ceil(mailboxes / mailboxes_per_domain)
     brand, _, tld = primary_domain.partition(".")
     if domains > len(BRAND_PREFIXES):
         raise ValueError(f"{domains} domains needed: lower the volume or raise the caps deliberately")
     names = [f"{prefix}{brand}.{tld}" for prefix in BRAND_PREFIXES[:domains]]
+    # Spread mailboxes evenly: 4 mailboxes on 2 domains is 2 + 2, not 3 + 1.
+    layout = [{"domain": d, "mailboxes": [f"mailbox{i + 1}@{d}" for i in range(mailboxes // domains + (n < mailboxes % domains))]}
+              for n, d in enumerate(names)]
     ramp = warmup_schedule(per_mailbox_cap)
     return {
         "daily_volume": daily_volume, "per_mailbox_cap": per_mailbox_cap,
-        "mailboxes": mailboxes, "domains": names, "mailboxes_per_domain": mailboxes_per_domain,
+        "mailboxes": mailboxes, "domains": names, "mailboxes_per_domain": mailboxes_per_domain, "layout": layout,
         "capacity_at_full_ramp": mailboxes * per_mailbox_cap,
         "business_days_to_full_volume": len(ramp), "warmup": ramp,
     }
+
+
+def todays_caps(p: dict, business_day: int) -> list[dict]:
+    """Each planned mailbox with its cap on a given business day of the warmup ramp (1-based)."""
+    ramp = p["warmup"]
+    cap = ramp[min(max(business_day, 1), len(ramp)) - 1]["sends"]
+    return [{"address": m, "domain": row["domain"], "cap": cap} for row in p["layout"] for m in row["mailboxes"]]
+
+
+def distribute(sends: int, mailboxes: list[dict], domain_cap: int | None = None, rotate: int = 0) -> dict:
+    """Assign a day's sends across mailboxes and domains without exceeding any cap.
+
+    mailboxes: [{address, domain, cap}] where cap is today's limit (ramp cap x the deliverability
+    monitor's volume factor; 0 for a paused mailbox). Load is levelled, so no mailbox or domain
+    carries the day alone, and what does not fit is returned as overflow instead of being squeezed in.
+    `rotate` (for example the day number) changes which mailbox gets the odd extra send.
+    """
+    order = sorted(mailboxes, key=lambda m: m["address"])
+    order = order[rotate % len(order):] + order[:rotate % len(order)] if order else []
+    load = {m["address"]: 0 for m in order}
+    per_domain: dict[str, int] = {}
+    left = max(0, sends)
+    while left:
+        open_ = [m for m in order if load[m["address"]] < m["cap"]
+                 and (domain_cap is None or per_domain.get(m["domain"], 0) < domain_cap)]
+        if not open_:
+            break
+        pick = min(open_, key=lambda m: load[m["address"]] / m["cap"])   # least-loaded first; ties keep order
+        load[pick["address"]] += 1
+        per_domain[pick["domain"]] = per_domain.get(pick["domain"], 0) + 1
+        left -= 1
+    return {"assigned": load, "per_domain": per_domain, "overflow": left}
 
 
 def warmup_schedule(cap: int, start: int = 5, step: int = 2) -> list[dict]:
@@ -101,23 +141,22 @@ def _txt(resolver: Resolver, name: str, prefix: str) -> list[str]:
     return [r.strip() for r in resolver(name, "TXT") if r.strip().lower().startswith(prefix)]
 
 
-def spf_lookups(record: str, resolver: Resolver, seen: set | None = None) -> int:
-    """Count DNS lookups an SPF record triggers, following includes and redirects."""
-    seen = seen if seen is not None else set()
+def spf_lookups(record: str, resolver: Resolver, stack: tuple = ()) -> int:
+    """Count DNS lookups an SPF record triggers, following includes and redirects.
+    A repeated include costs its lookups again (that is how receivers count); only a loop is cut."""
     total = 0
     for term in record.split()[1:]:
         term = term.lstrip("+-~?").lower()
-        name, _, target = re.split(r"[:=]", term, maxsplit=1)[0], None, None
+        name = re.split(r"[:=/]", term, maxsplit=1)[0]          # "a/24" and "mx:host/24" are a and mx
         if name not in SPF_LOOKUP_TERMS:
             continue
         total += 1
-        if name in ("include", "redirect"):
+        if name in ("include", "redirect") and re.search(r"[:=]", term):
             target = re.split(r"[:=]", term, maxsplit=1)[1]
-            if target in seen:
+            if target in stack:
                 continue
-            seen.add(target)
             for nested in _txt(resolver, target, "v=spf1")[:1]:
-                total += spf_lookups(nested, resolver, seen)
+                total += spf_lookups(nested, resolver, stack + (target,))
     return total
 
 
@@ -223,8 +262,8 @@ def print_plan(p: dict) -> None:
           f"-> {p['mailboxes']} mailboxes on {len(p['domains'])} domains "
           f"(capacity {p['capacity_at_full_ramp']}/day after ramp)")
     print("sending domains (redirect each to your main site):")
-    for d in p["domains"]:
-        print(f"  {d}  x{p['mailboxes_per_domain']} mailboxes")
+    for row in p["layout"]:
+        print(f"  {row['domain']}  x{len(row['mailboxes'])} mailboxes")
     ramp = " ".join(str(d["sends"]) for d in p["warmup"])
     print(f"warmup per mailbox, by business day ({p['business_days_to_full_volume']} days): {ramp}")
 
@@ -241,6 +280,24 @@ def print_audit(result: dict) -> None:
         print(f"  [{f['severity']:<4}] {f['check']:<5} {f['detail']}")
 
 
+def print_distribution(d: dict, sends: int) -> None:
+    print(f"\ndistributing {sends} sends: " + ", ".join(f"{dom} {n}" for dom, n in sorted(d["per_domain"].items()))
+          + (f"; {d['overflow']} held back (no capacity)" if d["overflow"] else ""))
+    loads = sorted(set(d["assigned"].values()))
+    print(f"  per mailbox: min {loads[0]}, max {loads[-1]}")
+
+
+def print_placement(results: list[dict]) -> None:
+    print("\nplacement test:")
+    for provider, p in sorted(summarize(results).items()):
+        rate = "-" if p["inbox_rate"] is None else f"{p['inbox_rate']:.0%}"
+        print(f"  {provider:<10} inbox {p['inbox']}  spam {p['spam']}  missing {p['missing']}  "
+              f"error {p['error']}  inbox rate {rate}")
+    for r in results:
+        if r["placement"] != "inbox":
+            print(f"    {r['placement']:<8}{r['address']}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -253,21 +310,43 @@ def main() -> int:
     au = sub.add_parser("audit")
     au.add_argument("domains", nargs="+")
     au.add_argument("--live", action="store_true", help="query real DNS over HTTPS")
+    au.add_argument("--fixture", help="JSON file of saved DNS answers to audit offline")
+    pt = sub.add_parser("placement", help="look for a test message in seed inboxes you own")
+    pt.add_argument("seeds", help="JSON list of {provider, address, host, password_env}")
+    pt.add_argument("--token", required=True, help="the unique string you put in the test subject")
+    pt.add_argument("--live", action="store_true", help="log in over IMAP; passwords come from the environment")
     args = parser.parse_args()
-    fixtures = json.loads((Path(__file__).parent / "sample_data" / "dns_fixtures.json").read_text())
+    data = Path(__file__).parent / "sample_data"
     if args.cmd == "demo":
         p = plan(600, "acme.example")
         print_plan(p)
         print_records(p["domains"][0], dns_records(p["domains"][0]))
+        day5 = todays_caps(p, business_day=5)
+        day5[0]["cap"] = 0                      # one mailbox paused by the deliverability monitor
+        print_distribution(distribute(280, day5, rotate=5), 280)
+        fixtures = json.loads((data / "dns_fixtures.json").read_text())
         for domain in ("good.example", "messy.example", "sprawl.example"):
             print_audit(audit(domain, fixture_resolver(fixtures)))
+        fx = json.loads((data / "placement_fixture.json").read_text())
+        print_placement(check_placement(fx["seeds"], fx["token"], lambda seed: FakeIMAP(fx["landed"][seed["address"]])))
         return 0
     if args.cmd == "plan":
-        p = plan(args.volume, args.domain, per_mailbox_cap=args.cap)
+        try:
+            p = plan(args.volume, args.domain, per_mailbox_cap=args.cap)
+        except ValueError as exc:
+            parser.error(str(exc))
         print_plan(p)
         print_records(p["domains"][0], dns_records(p["domains"][0], args.provider))
         return 0
-    resolver = doh_resolver if args.live else fixture_resolver(fixtures)
+    if args.cmd == "placement":
+        if not args.live:
+            parser.error("placement reads real inboxes: pass --live (the demo shows it offline)")
+        results = check_placement(json.loads(Path(args.seeds).read_text()), args.token, imap_connect)
+        print_placement(results)
+        return 1 if any(r["placement"] in ("spam", "error") for r in results) else 0
+    if not (args.live or args.fixture):   # never grade a real domain against sample data
+        parser.error("pass --live to query real DNS, or --fixture FILE to audit saved answers")
+    resolver = doh_resolver if args.live else fixture_resolver(json.loads(Path(args.fixture).read_text()))
     results = [audit(d, resolver) for d in args.domains]
     for r in results:
         print_audit(r)

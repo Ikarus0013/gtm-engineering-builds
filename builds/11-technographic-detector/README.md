@@ -58,9 +58,9 @@ flowchart TD
 
 1. **Collect.** One GET of the homepage gives the body, headers and `Set-Cookie` names (values are discarded). An HTML parser pulls every `src` and `href`. DNS gives MX hosts, TXT records and the CNAME target of 14 common subdomains (`help`, `status`, `go`, `careers` and so on).
 2. **Match.** Each signature has one or more checks: a regex and the evidence source it applies to. A check either matches or it does not.
-3. **Score.** Each check carries a confidence. Several hits for one technology combine as `1 - (1-a)(1-b)`.
+3. **Score.** Each check carries a confidence. Hits from different kinds of evidence (page, header, cookie, MX, TXT, CNAME) combine as `1 - (1-a)(1-b)`. A match in the HTML and in a script URL counts once, since the script tag is part of the HTML.
 4. **Snapshot.** The result is plain JSON. Save it with a date.
-5. **Diff.** Compare two snapshots by technology name. An install and a removal in the same category are reported as a replacement.
+5. **Diff.** Compare two snapshots by technology name. Exactly one install and one removal in the same category are reported as a replacement; anything messier is listed as separate installs and removals. If a snapshot failed to fetch the page or a DNS record, changes that rest on that source are reported as `UNVERIFIED`, not as removals.
 
 The most useful evidence is often DNS, not the website. SPF `include:` entries list the systems allowed to send mail for the domain (marketing automation, CRM, support desk, transactional email), and TXT verification records reveal SaaS products that never touch the website at all.
 

@@ -41,17 +41,23 @@ def parse_ts(value) -> float:
     return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)).timestamp()
 
 
+def is_internal(ip: str) -> bool:
+    """True for office VPN, localhost and health-check addresses, and for anything that is not an IP."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return True
+    return any(addr.version == n.version and addr in n for n in INTERNAL)
+
+
 def table_resolver(rows: list[dict]) -> Resolver:
     """Longest-prefix match against a CIDR -> org table (your own or a free IP-to-ASN dump)."""
     nets = sorted(((ipaddress.ip_network(r["cidr"]), r) for r in rows), key=lambda x: -x[0].prefixlen)
 
     def resolve(ip: str) -> Optional[dict]:
-        try:
-            addr = ipaddress.ip_address(ip)
-        except ValueError:
+        if is_internal(ip):
             return None
-        if any(addr.version == n.version and addr in n for n in INTERNAL):
-            return None  # office VPN, localhost, health checks
+        addr = ipaddress.ip_address(ip)
         for net, row in nets:
             if addr.version == net.version and addr in net:
                 return {"org": row["org"], "domain": row.get("domain", ""), "kind": row.get("kind", "business")}
@@ -70,6 +76,8 @@ def rdap_resolver(fetch: Callable[[str], str] = http_get) -> Resolver:
     cache: dict[str, Optional[dict]] = {}
 
     def resolve(ip: str) -> Optional[dict]:
+        if is_internal(ip):
+            return None  # never send internal addresses to a third party
         if ip not in cache:
             try:
                 data = json.loads(fetch(f"https://rdap.org/ip/{ip}"))
@@ -117,7 +125,7 @@ def identify(views: list[dict], resolver: Resolver) -> tuple[dict, dict]:
     kept, org_of = [], {}
     for v in views:
         v = {**v, "ts": parse_ts(v["ts"]), "path": v["path"].split("?")[0].rstrip("/") or "/"}
-        if BOT_UA.search(v.get("user_agent", "")) or not v.get("user_agent"):
+        if not v.get("user_agent") or BOT_UA.search(str(v["user_agent"])):
             funnel["bot"] += 1
             continue
         org = resolver(v["ip"])
@@ -143,7 +151,7 @@ def identify(views: list[dict], resolver: Resolver) -> tuple[dict, dict]:
         # Each distinct page counts once: ten refreshes of /pricing is one signal, not ten.
         c["score"] = (sum(page_weight(p) for p in set(c["paths"]))
                       + MULTI_VISITOR_BONUS * (len(c["ips"]) - 1))
-        c["top_pages"] = sorted(set(c["paths"]), key=lambda p: -page_weight(p))[:3]
+        c["top_pages"] = sorted(set(c["paths"]), key=lambda p: (-page_weight(p), p))[:3]
     return companies, funnel
 
 
@@ -156,11 +164,12 @@ def match_crm(companies: dict, crm_accounts: list[dict]) -> None:
 
 
 def alerts(companies: dict, last_alerted: dict[str, float], now: float,
-           threshold: int = 15, cooldown_hours: int = 24) -> list[dict]:
-    """last_alerted is mutated: persist it between runs (a JSON file or a table is enough)."""
+           threshold: int = 15, cooldown_hours: int = 24, fresh_hours: float = 24) -> list[dict]:
+    """last_alerted is mutated: persist it between runs (a JSON file or a table is enough).
+    Companies whose last view is older than fresh_hours are skipped: a stale visit is not an alert."""
     out = []
     for key, c in sorted(companies.items(), key=lambda kv: -kv[1]["score"]):
-        if c["score"] < threshold:
+        if c["score"] < threshold or now - c["last_seen"] > fresh_hours * 3600:
             continue
         acct = c.get("account")
         if acct and acct.get("status") == "customer" and not any(p.startswith("/pricing") for p in c["paths"]):
@@ -180,7 +189,7 @@ def load_csv(path) -> list[dict]:
         return list(csv.DictReader(fh))
 
 
-def run(folder: Path, now: float, resolver: Optional[Resolver] = None) -> None:
+def run(folder: Path, now: float, resolver: Optional[Resolver] = None, fresh_hours: float = 24) -> None:
     views = [json.loads(line) for line in (folder / "pageviews.jsonl").read_text().splitlines() if line.strip()]
     resolver = resolver or table_resolver(load_csv(folder / "ip_ranges.csv"))
     companies, funnel = identify(views, resolver)
@@ -192,10 +201,14 @@ def run(folder: Path, now: float, resolver: Optional[Resolver] = None) -> None:
         print(f"{c['org']:<20}{c['score']:>6}{len(c['ips']):>5}{c['sessions']:>6}  {', '.join(c['top_pages'])}")
     state: dict[str, float] = {}
     print()
-    for a in alerts(companies, state, now):
+    fired = alerts(companies, state, now, fresh_hours=fresh_hours)
+    stale = sum(1 for c in companies.values() if now - c["last_seen"] > fresh_hours * 3600)
+    if stale:
+        print(f"{stale} company(ies) last seen more than {fresh_hours:g}h before now: no alert")
+    for a in fired:
         print(f"ALERT -> {a['owner']}: {a['org']} ({a['status']}) score {a['score']}, "
               f"{a['visitors']} visitor(s), {a['sessions']} session(s), read {', '.join(a['top_pages'])}")
-    print(f"re-running one hour later fires {len(alerts(companies, state, now + 3600))} alerts (cooldown)")
+    print(f"re-running one hour later fires {len(alerts(companies, state, now + 3600, fresh_hours=fresh_hours))} alerts (cooldown)")
 
 
 def main() -> None:
@@ -205,11 +218,14 @@ def main() -> None:
     r = sub.add_parser("run", help="folder with pageviews.jsonl, ip_ranges.csv, crm_accounts.csv")
     r.add_argument("folder")
     r.add_argument("--live", action="store_true", help="resolve IPs through public RDAP instead of ip_ranges.csv")
+    r.add_argument("--now", help="ISO time to evaluate at (default: current time)")
+    r.add_argument("--fresh-hours", type=float, default=24, help="only alert on visits newer than this")
     args = parser.parse_args()
     if args.cmd == "demo":
         run(Path(__file__).parent / "sample_data", parse_ts("2026-11-30T18:00:00Z"))
     else:
-        run(Path(args.folder), datetime.now(timezone.utc).timestamp(), rdap_resolver() if args.live else None)
+        now = parse_ts(args.now) if args.now else datetime.now(timezone.utc).timestamp()
+        run(Path(args.folder), now, rdap_resolver() if args.live else None, args.fresh_hours)
 
 
 if __name__ == "__main__":

@@ -109,5 +109,64 @@ class HelpersTest(unittest.TestCase):
         self.assertEqual(health_score({"hard_bounce": 0.2, "complaint": 0.01}), 20)
 
 
+
+class AuditRegressionTest(unittest.TestCase):
+    def test_auth_failures_are_blocks_not_bad_addresses(self):
+        for text in ("550 5.7.515 Access denied, sending domain does not meet the required authentication level",
+                     "550 5.7.23 SPF validation failed", "550 5.7.25 PTR record missing"):
+            self.assertEqual(classify_dsn(text)["kind"], "block", text)
+
+    def test_ip_fragments_are_not_status_codes(self):
+        c = classify_dsn("421 Too many connections from 192.5.1.1")
+        self.assertEqual((c["code"], c["category"]), (None, "unknown"))
+        self.assertEqual(classify_dsn("Rejected: 5.1.1.")["code"], "5.1.1")   # sentence-final dot is fine
+
+    def _on_probation(self):
+        m = Monitor()
+        m.ingest(rows("ada@a.example", 5, hard_bounce=3))                      # 10%: pause
+        self.assertEqual(find(m.evaluate(DAY0 + timedelta(days=4)), "ada@a.example")["state"], "paused")
+        restart = DAY0 + timedelta(days=11)
+        self.assertEqual(find(m.evaluate(restart), "ada@a.example")["state"], "probation")
+        return m, restart
+
+    def test_unsubscribes_never_pause_even_on_probation(self):
+        m, restart = self._on_probation()
+        m.ingest(rows("ada@a.example", 5, start=restart, sent=15, unsubscribe=1))  # 6.7%, far over the warn line
+        d = find(m.evaluate(restart + timedelta(days=4)), "ada@a.example")
+        self.assertEqual(d["state"], "probation")
+        self.assertTrue(any("unsubscribe" in r for r in d["reasons"]))
+
+    def test_bounce_warn_on_probation_still_relapses(self):
+        m, restart = self._on_probation()
+        m.ingest(rows("ada@a.example", 5, start=restart, sent=15, hard_bounce=0) +
+                 rows("ada@a.example", 1, start=restart + timedelta(days=5), sent=25, hard_bounce=3))  # 3%
+        self.assertEqual(find(m.evaluate(restart + timedelta(days=5)), "ada@a.example")["state"], "paused")
+
+    def test_classified_blocks_feed_the_pause_decision(self):
+        m = Monitor()
+        m.ingest(rows("ada@a.example", 2, sent=10))                            # too little volume for rates
+        block = "550 5.7.26 Unauthenticated email is not accepted"
+        log = lambda n: [{"date": DAY0.isoformat(), "mailbox": "ada@a.example", "text": block}] * n
+        self.assertEqual(m.ingest_bounces(log(1)), {"policy_or_auth_block": 1})
+        d = find(m.evaluate(DAY0 + timedelta(days=1)), "ada@a.example")
+        self.assertEqual((d["state"], d["level"]), ("active", "warn"))
+        m.ingest_bounces(log(2))
+        self.assertEqual(find(m.evaluate(DAY0 + timedelta(days=1)), "ada@a.example")["state"], "paused")
+
+    def test_alert_payload_and_slack_poster_without_a_network(self):
+        import json
+        from deliverability_monitor import alert_payload, slack_webhook_poster
+        m = Monitor()
+        m.ingest(rows("ada@a.example", 5, reply=2))
+        today = DAY0 + timedelta(days=4)
+        self.assertIsNone(alert_payload(m.evaluate(today), today))
+        m.ingest(rows("bram@a.example", 5, hard_bounce=3))
+        payload = alert_payload(m.evaluate(today), today)
+        self.assertIn("PAUSED bram@a.example", payload["text"])
+        sent = []
+        slack_webhook_poster("https://hooks.slack.example/x", send=lambda req, timeout: sent.append(req))(payload)
+        self.assertEqual(json.loads(sent[0].data), payload)
+
+
 if __name__ == "__main__":
     unittest.main()

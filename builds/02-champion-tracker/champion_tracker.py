@@ -43,6 +43,15 @@ def norm(value) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip().lower()
 
 
+def to_int(value) -> int:
+    """'1,200', '1200.0' and '' all come out of CRM exports."""
+    digits = re.sub(r"[^\d.]", "", str(value or ""))
+    try:
+        return int(float(digits)) if digits else 0
+    except ValueError:
+        return 0
+
+
 def detect_moves(prev: list[dict], curr: list[dict]) -> list[dict]:
     """Compare snapshots by contact_id. Returns one dict per contact whose job changed."""
     current = {r["contact_id"]: r for r in curr}
@@ -63,7 +72,7 @@ def detect_moves(prev: list[dict], curr: list[dict]) -> list[dict]:
                       "old_domain": norm(old["domain"]), "old_title": old["title"],
                       "new_domain": norm(new.get("domain")), "new_title": new.get("title", ""),
                       "new_company": new.get("company", ""),
-                      "employees": int(new.get("company_employees") or 0),
+                      "employees": to_int(new.get("company_employees")),
                       "industry": norm(new.get("company_industry")),
                       "as_of": new.get("as_of", "")})
     return moves
@@ -81,9 +90,9 @@ def classify(move: dict, crm: dict[str, dict], icp: dict = ICP) -> str:
         return "promoted" if SENIOR.search(move["new_title"]) and not SENIOR.search(move["old_title"]) else ""
     account = crm.get(move["new_domain"])
     if account:
-        if account["status"] == "customer":
+        if norm(account.get("status")) == "customer":
             return "existing_customer"
-        return "prospect_open_opp" if account.get("open_opp", "").lower() in ("1", "true", "yes") else "prospect_in_crm"
+        return "prospect_open_opp" if norm(account.get("open_opp")) in ("1", "true", "yes") else "prospect_in_crm"
     return "new_icp_account" if is_icp(move, icp) else "non_icp"
 
 
@@ -113,7 +122,7 @@ class Tracker:
         self.db = sqlite3.connect(db_path)
         self.db.execute("""CREATE TABLE IF NOT EXISTS queue (contact_id TEXT, new_domain TEXT,
             new_title TEXT, category TEXT, priority INTEGER, act_on TEXT, play TEXT, paths TEXT,
-            status TEXT DEFAULT 'open', PRIMARY KEY (contact_id, new_domain, new_title))""")
+            status TEXT DEFAULT 'open')""")
 
     def process(self, prev, curr, champions, crm_accounts, team_history, today: date) -> list[dict]:
         """Returns only the triggers that are new in this run, highest priority first."""
@@ -131,18 +140,31 @@ class Tracker:
             urgent = category in ("prospect_open_opp", "left_workforce", "existing_customer")
             act_on = today if urgent else today + timedelta(days=RAMP_DAYS)
             # Whoever they were at a customer of ours, that account just lost its champion.
-            churn_risk = move["kind"] != "retitled" and (crm.get(move["old_domain"]) or {}).get("status") == "customer"
+            churn_risk = move["kind"] != "retitled" and norm((crm.get(move["old_domain"]) or {}).get("status")) == "customer"
             trig = {**move, "category": category, "priority": priority(category, move, champion, paths),
                     "act_on": act_on.isoformat(), "play": PLAYS[category], "paths": paths,
                     "churn_risk": churn_risk,
                     "owner": (crm.get(move["new_domain"]) or {}).get("owner", "")}
-            cur = self.db.execute("INSERT OR IGNORE INTO queue VALUES (?,?,?,?,?,?,?,?, 'open')",
-                                  (move["contact_id"], move["new_domain"], norm(move["new_title"]), category,
-                                   trig["priority"], trig["act_on"], trig["play"], "; ".join(paths)))
-            if cur.rowcount:
-                new_triggers.append(trig)
+            # Idempotent against the contact's *latest* trigger only, so a re-run adds nothing
+            # but leaving, rejoining and leaving again is three separate triggers.
+            key = (move["new_domain"], norm(move["new_title"]))
+            last = self.db.execute("""SELECT new_domain, new_title FROM queue WHERE contact_id=?
+                ORDER BY rowid DESC LIMIT 1""", (move["contact_id"],)).fetchone()
+            if last == key:
+                continue
+            self.db.execute("INSERT OR REPLACE INTO queue VALUES (?,?,?,?,?,?,?,?, 'open')",
+                            (move["contact_id"], *key, category,
+                             trig["priority"], trig["act_on"], trig["play"], "; ".join(paths)))
+            new_triggers.append(trig)
         self.db.commit()
         return sorted(new_triggers, key=lambda t: -t["priority"])
+
+    def close(self, contact_id: str, status: str = "done") -> int:
+        """Mark a contact's open triggers as handled ('done', 'skipped', ...). Returns rows closed."""
+        cur = self.db.execute("UPDATE queue SET status=? WHERE contact_id=? AND status='open'",
+                              (status, contact_id))
+        self.db.commit()
+        return cur.rowcount
 
     def due(self, today: date) -> list[tuple]:
         return self.db.execute("""SELECT contact_id, new_domain, category, priority, act_on FROM queue

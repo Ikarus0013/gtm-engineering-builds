@@ -113,5 +113,45 @@ class SequenceTest(unittest.TestCase):
         self.assertTrue(any(i.code == "merge-unknown" and i.message.startswith("footer:") for i in issues))
 
 
+
+class AuditRegressionTest(unittest.TestCase):
+    def seq(self, body, subject="Lead routing at {{company}}", footer=FOOTER):
+        return {"sender": SENDER, "footer": footer, "steps": [{"subject": subject, "body": body}]}
+
+    def test_ordinary_copy_is_not_a_postal_address(self):
+        from copy_linter import ADDRESS_RE
+        for text in ("worth 15 minutes to see if there is a better way?", "we saved 3 hours on the road last week"):
+            self.assertIsNone(ADDRESS_RE.search(text), text)
+        for text in ("500 Harbor Street, Springfield", "PO Box 1234", "Keizersgracht 123", "221B Baker Street",
+                     "100 N. Main St.", "12 rue de la Paix"):
+            self.assertIsNotNone(ADDRESS_RE.search(text), text)
+        issues = lint(self.seq(BODY + " Worth 15 minutes to find a better way?", footer="Reply stop to opt out."), CONTACTS)
+        self.assertIn("no-postal-address", codes(issues, "error"))
+
+    def test_every_spintax_variant_is_checked_not_only_the_first(self):
+        clean = BODY
+        bad = "ACT NOW and click here for a LIMITED TIME offer!!! " + BODY
+        issues = lint(self.seq("{" + clean + "|" + bad + "}"), CONTACTS)
+        hype = next(i for i in issues if i.code == "hype")
+        self.assertIn("in 1 of 2 variants", hype.message)
+        self.assertEqual(codes(lint(self.seq("{" + clean + "|" + clean + " Thanks.}"), CONTACTS), "warn"), [])
+
+    def test_compliance_is_checked_per_variant(self):
+        footer = "{Acme Routing, 500 Harbor Street, Springfield. Unsubscribe: https://getacme.example/u|Sent with care}"
+        found = codes(lint(self.seq(BODY, footer=footer), CONTACTS), "error")
+        self.assertIn("no-opt-out", found)
+        self.assertIn("no-postal-address", found)
+
+    def test_variant_explosion_is_capped_and_reported(self):
+        body = BODY + " " + " ".join("{a|b}" for _ in range(8))        # 256 variants
+        self.assertIn("variants-capped", codes(lint(self.seq(body), CONTACTS), "info"))
+
+    def test_empty_sequence_is_an_error_not_a_crash(self):
+        from copy_linter import report
+        issues = lint({}, CONTACTS)
+        self.assertEqual(codes(issues), ["no-steps"])
+        self.assertIn("no-steps", report("empty", {}, issues))
+
+
 if __name__ == "__main__":
     unittest.main()

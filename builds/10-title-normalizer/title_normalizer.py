@@ -50,6 +50,8 @@ TRANSLATE = [
 NOISE = (r"\b(emea|apac|amer|americas|latam|dach|benelux|nordics|uk|usa|us|europe|north america|asia|"
          r"global|worldwide|international|regional|interim|acting)\b")
 
+SENTENCE_WORDS = {"is", "was", "what", "that", "this", "be", "its", "does", "do", "makes", "make"}
+
 # phrase -> function. Longer phrases are matched first and mask their words, so "sales engineer"
 # never also counts as "sales". None = mask only (the phrase carries no function).
 FUNCTIONS = {
@@ -61,7 +63,7 @@ FUNCTIONS = {
     "sales_engineering": ["sales engineer", "sales engineering", "solutions engineer", "solution engineer",
                           "solutions consultant", "solutions architect", "presales", "pre sales"],
     "sales": ["sales", "account executive", "business development", "sales development", "revenue",
-              "inside sales", "go to market"],
+              "inside sales", "go to market", "account director"],
     "partnerships": ["partnerships", "partnership", "partner", "alliances", "channel"],
     "marketing": ["marketing", "product marketing", "demand generation", "demand gen", "lead generation",
                   "growth", "brand", "content", "communications", "public relations", "seo"],
@@ -117,7 +119,11 @@ def clean_title(title: str) -> tuple[str, bool]:
     t = re.sub(r"\b([a-z])\.", r"\1", t)                       # v.p. -> vp
     t = re.sub(r"[&+/]", " and ", t)
     t = re.sub(r"[^a-z0-9 ]", " ", t)
-    t = " ".join(ABBREV.get(tok, tok) for tok in t.split())
+    toks = t.split()
+    # "it" is a pronoun far more often than a department: expand it only when the raw title wrote "IT"
+    # or nothing else in the title reads like a sentence.
+    keep_it = not re.search(r"\bIT\b", str(title or "")) and bool(set(toks) & SENTENCE_WORDS)
+    t = " ".join(tok if (tok == "it" and keep_it) else ABBREV.get(tok, tok) for tok in toks)
     translated = False
     for pattern, english in TRANSLATE:
         t, n = re.subn(rf"\b({pattern})\b", english, t)
@@ -194,7 +200,8 @@ def coverage_report(results: list[dict]) -> dict:
 # --- CLI ----------------------------------------------------------------------
 def run_batch(path, column: str, personas: list[dict], out: str | None = None, show: bool = True) -> None:
     with open(path, newline="") as fh:
-        rows = list(csv.DictReader(fh))
+        reader = csv.DictReader(fh)
+        rows, header = list(reader), list(reader.fieldnames or [])
     results = [classify(r[column], personas) for r in rows]
     if show:
         print(f"{'title':<44}{'seniority':<10}{'function':<26}{'persona':<20}conf")
@@ -209,9 +216,9 @@ def run_batch(path, column: str, personas: list[dict], out: str | None = None, s
     if out:
         with open(out, "w", newline="") as fh:
             writer = csv.writer(fh)
-            writer.writerow(list(rows[0]) + ["seniority", "function", "functions", "persona", "title_confidence"])
+            writer.writerow(header + ["seniority", "function", "functions", "persona", "title_confidence"])
             for row, r in zip(rows, results):
-                writer.writerow(list(row.values()) + [r["seniority"], r["function"], "|".join(r["functions"]),
+                writer.writerow([row.get(h, "") for h in header] + [r["seniority"], r["function"], "|".join(r["functions"]),
                                                       r["persona"], r["confidence"]])
         print(f"wrote {out}")
 

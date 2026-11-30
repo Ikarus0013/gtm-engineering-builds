@@ -120,5 +120,33 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(out["stitching"], {"touches": 5, "resolved_to_account": 5, "unresolved": 0})
 
 
+class RegressionTest(unittest.TestCase):
+    def test_insert_or_replace_cannot_overwrite_a_touch(self):
+        ledger = Ledger()
+        ledger.append("2026-03-01T09:00:00", "webinar", "form_fill", email="ada@acme.example", event_id="e1")
+        ledger.db.execute("INSERT OR REPLACE INTO touches (event_id, ts, channel, kind) VALUES ('e1','2020-01-01','x','y')")
+        ledger.db.execute("INSERT OR REPLACE INTO touches (id, ts, channel, kind) VALUES (1,'2020-01-01','x','y')")
+        self.assertEqual([(t["channel"], t["ts"]) for t in ledger.touches()], [("webinar", "2026-03-01T09:00:00")])
+        self.assertFalse(ledger.append("2026-03-02T09:00:00", "other", "visit", event_id="e1"))
+        self.assertTrue(ledger.append("2026-03-02T09:00:00", "other", "visit", event_id="e2"))
+
+    def test_time_decay_with_tiny_half_life_does_not_underflow(self):
+        shares = credit(PATH, "time_decay", OPP_AT, half_life_days=0.01)
+        self.assertAlmostEqual(sum(shares), 1.0)
+        self.assertAlmostEqual(shares[-1], 1.0)
+        with self.assertRaises(ValueError):
+            credit(PATH, "time_decay", OPP_AT, half_life_days=0)
+
+    def test_offset_aware_timestamps_mix_with_naive_ones(self):
+        ledger = Ledger()
+        ledger.append("2026-03-13T12:00:00+02:00", "outbound_email", "meeting_booked", email="ada@acme.example")
+        ledger.append("2026-03-13T09:00:00Z", "webinar", "form_fill", email="ada@acme.example")
+        touches = ledger.touches()
+        self.assertEqual([t["channel"] for t in touches], ["webinar", "outbound_email"])  # 09:00Z, then 10:00Z
+        opps = [{"id": "O1", "account_id": "A1", "amount": "1000", "created_at": "2026-03-20T10:00:00"}]
+        out = report(touches, CONTACTS, DOMAINS, opps, {})
+        self.assertAlmostEqual(out["channels"]["webinar"]["first_touch_pipeline"], 1000.0)
+
+
 if __name__ == "__main__":
     unittest.main()

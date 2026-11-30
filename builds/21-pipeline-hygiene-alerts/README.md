@@ -14,7 +14,7 @@ Scans open opportunities for the warning signs of a slipping deal, scores each o
 
 ```bash
 python3 pipeline_alerts.py demo
-python3 pipeline_alerts.py scan opportunities.json won_stage_durations.csv team.json --today 2026-05-18 --json
+python3 pipeline_alerts.py scan sample_data/opportunities.json sample_data/won_stage_durations.csv sample_data/team.json --today 2026-05-18 --json
 python3 -m unittest
 ```
 
@@ -98,6 +98,9 @@ flowchart TD
 - Track whether flagged deals actually lose more often. If a check does not predict outcomes, lower its points or drop it.
 
 ## Failure modes
+
+- **Deals nobody owns.** An opportunity whose owner is not in the team file (rep left, name typo) appears in no rep or manager digest. The scan prints a warning listing them, and the JSON output carries them under `unowned`.
+- **Missing fields.** A deal with no close date gets a `no_close_date` finding and is left out of in-quarter pipeline. Empty amount and contact counts are read as zero.
 
 - **Activity that is not activity.** Automated sequence emails keep a dead deal looking alive. Count only two-way activity (replies, meetings held).
 - **Gaming.** Reps learn to type "follow up" as a next step. Require a date in the next step and flag it once the date has passed.

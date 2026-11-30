@@ -79,7 +79,7 @@ flowchart TD
 | Validation | Hash-based 70/30 split on domain | The split is stable across runs and no account lands on both sides | You have enough history: split by time (fit on last year, test on this year), which is closer to real use |
 | Metric | AUC plus win rate and lift per tier | AUC ranks the whole list; tier lift is what the sales team will feel | You only work the top N accounts: measure precision in the top N |
 | Unknown values | Scored with the attribute's `default` | Missing data is common and should not crash or silently score as zero unless you say so | Missingness is itself predictive: give `unknown` its own score |
-| Tiers | Fixed thresholds in config | Simple and stable for routing rules | Score distribution shifts after refitting: set thresholds by percentile |
+| Tiers | Fixed thresholds in config; `fit` moves them so each tier keeps the share of deals it had under the hand-set card | Fitted scores sit on a different scale, so old cut-offs would silently resize every tier | You want tier A to be a fixed share of the TAM: set thresholds by percentile of the scored universe |
 
 ## Free stack and data sources
 

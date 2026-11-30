@@ -56,6 +56,8 @@ def inv_phi(p: float) -> float:
 def sample_size(baseline: float, relative_lift: float, alpha: float = 0.05, power: float = 0.80) -> int:
     """Units needed per arm to detect `relative_lift` over `baseline` (two-sided)."""
     p1, p2 = baseline, baseline * (1 + relative_lift)
+    if not (0 < p1 < 1 and 0 < p2 < 1) or p1 == p2:
+        raise ValueError("baseline and baseline*(1+lift) must be rates strictly between 0 and 1, and the lift non-zero")
     pbar = (p1 + p2) / 2
     za, zb = inv_phi(1 - alpha / 2), inv_phi(power)
     n = (za * math.sqrt(2 * pbar * (1 - pbar)) + zb * math.sqrt(p1 * (1 - p1) + p2 * (1 - p2))) ** 2 / (p2 - p1) ** 2
@@ -63,6 +65,9 @@ def sample_size(baseline: float, relative_lift: float, alpha: float = 0.05, powe
 
 
 def two_proportion_test(x_control: int, n_control: int, x_variant: int, n_variant: int, alpha: float = 0.05) -> dict:
+    if not n_control or not n_variant:  # an empty arm tests nothing; say so instead of dividing by zero
+        return {"control_rate": 0.0, "variant_rate": 0.0, "diff": 0.0, "relative_lift": None,
+                "z": 0.0, "p_value": 1.0, "ci": (0.0, 0.0)}
     p1, p2 = x_control / n_control, x_variant / n_variant
     pooled = (x_control + x_variant) / (n_control + n_variant)
     se_pooled = math.sqrt(pooled * (1 - pooled) * (1 / n_control + 1 / n_variant))
@@ -112,6 +117,8 @@ def chi2_sf(x: float, df: int) -> float:
 def srm_check(counts: dict[str, int], weights: dict[str, float], threshold: float = 0.001) -> dict:
     """Sample ratio mismatch: do arm sizes match the split you asked for?"""
     total, wsum = sum(counts.values()), sum(weights.values())
+    if not total:
+        return {"chi2": 0.0, "p_value": 1.0, "ok": True}
     chi2 = sum((counts.get(k, 0) - total * w / wsum) ** 2 / (total * w / wsum) for k, w in weights.items())
     p = chi2_sf(chi2, len(weights) - 1)
     return {"chi2": chi2, "p_value": p, "ok": p >= threshold}
@@ -183,7 +190,8 @@ def render(r: dict, control: str) -> str:
         lines.append(f"  blocker: {b}")
     lines.append("")
     for v, t in r["tests"].items():
-        lines.append(f"  {v} vs {control}: {t['diff']:+.2%} points ({t['relative_lift']:+.0%} relative), "
+        rel = "n/a" if t["relative_lift"] is None else f"{t['relative_lift']:+.0%}"  # control converted nothing
+        lines.append(f"  {v} vs {control}: {t['diff']:+.2%} points ({rel} relative), "
                      f"95% CI [{t['ci'][0]:+.2%}, {t['ci'][1]:+.2%}], p={t['p_value']:.4f}, "
                      f"Holm-adjusted p={t['p_adjusted']:.4f} -> {t['verdict'].upper()}")
     p = r["program_vs_holdout"]

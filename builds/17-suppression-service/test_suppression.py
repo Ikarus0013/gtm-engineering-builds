@@ -136,5 +136,58 @@ class ShareTest(Base):
         self.assertEqual(self.sup.export("t"), [])
 
 
+
+class AuditRegressionTest(Base):
+    EMAIL = "quinn.adler@pied.example"
+
+    def test_permanent_entry_cannot_be_narrowed_or_given_an_expiry(self):
+        self.sup.add("email", self.EMAIL, "unsubscribed", "maya")
+        for kwargs in ({"scope": "linkedin"}, {"expires_days": 1}):
+            with self.assertRaises(PermissionError):
+                self.sup.add("email", self.EMAIL, "unsubscribed", "mallory", **kwargs)
+        self.clock[0] += 5 * DAY
+        self.assertEqual(self.sup.purge_expired(), 0)
+        self.assertTrue(self.sup.check({"email": self.EMAIL}, "email"))
+        self.assertTrue(self.sup.check({"email": self.EMAIL}, "call"))
+
+    def test_readding_only_widens(self):
+        self.sup.add("email", self.EMAIL, "not_now", "maya")                      # all channels, 90 days
+        self.sup.add("email", self.EMAIL, "not_now", "maya", scope="email", expires_days=1)
+        self.clock[0] += 30 * DAY
+        self.assertTrue(self.sup.check({"email": self.EMAIL}, "call"))
+        self.sup.add("email", self.EMAIL, "not_now", "maya", scope="email", expires_days=1, force=True)
+        self.assertFalse(self.sup.check({"email": self.EMAIL}, "call"))
+
+    def test_erasure_scrubs_hints_on_every_entry_for_that_person(self):
+        self.sup.add("email", self.EMAIL, "unsubscribed", "maya")
+        self.sup.add("email", self.EMAIL, "gdpr_erasure", "dpo")
+        self.sup.add("email", self.EMAIL, "bounced", "esp")                        # later adds stay blank too
+        hints = [h for (h,) in self.sup.db.execute("SELECT hint FROM entries")]
+        self.assertEqual(hints, ["", "", ""])
+
+    def test_hint_never_holds_a_whole_local_part(self):
+        self.assertEqual(hint("email", "q@pied.example", "bounced"), "***@pied.example")
+        self.assertEqual(hint("email", "qa@pied.example", "bounced"), "***@pied.example")
+        self.assertEqual(hint("email", "quinn@pied.example", "bounced"), "q***@pied.example")
+
+    def test_import_rejects_unknown_scope(self):
+        good = {"kind": "email", "hash": "a" * 64, "reason": "bounced", "scope": "email"}
+        self.assertEqual(self.sup.import_hashed([dict(good, scope="bogus"), {"kind": "email"}, good], "maya", "agency"), 1)
+
+    def test_public_suffix_and_bare_tld_cannot_be_suppressed(self):
+        for value in ("co.uk", "com", "github.io"):
+            with self.assertRaises(ValueError):
+                self.sup.add("domain", value, "competitor", "maya")
+        self.sup.add("domain", "acme.co.uk", "competitor", "maya")
+        self.assertTrue(self.sup.check({"email": "x@mail.acme.co.uk"}))
+        self.assertFalse(self.sup.check({"email": "x@other.co.uk"}))
+
+    def test_channel_is_validated_and_case_insensitive(self):
+        self.sup.add("email", self.EMAIL, "bounced", "esp")                        # email-scoped
+        self.assertTrue(self.sup.check({"email": self.EMAIL}, "Email"))
+        with self.assertRaises(ValueError):
+            self.sup.check({"email": self.EMAIL}, "fax")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -22,7 +22,7 @@ from pathlib import Path
 
 def _num(x):
     try:
-        return float(x)
+        return float(x.replace(",", "") if isinstance(x, str) else x)  # "1,200" is a number
     except (TypeError, ValueError):
         return None
 
@@ -77,6 +77,7 @@ class Router:
                 assigned_at TEXT, due_at TEXT, status TEXT, reassignments INTEGER DEFAULT 0, responded_at TEXT);
             CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT,
                 at TEXT, step TEXT, detail TEXT);
+            CREATE TABLE IF NOT EXISTS daily_load (rep TEXT, day TEXT, n INTEGER, PRIMARY KEY (rep, day));
         """)
 
     # --- helpers ------------------------------------------------------------
@@ -90,8 +91,9 @@ class Router:
             if date.fromisoformat(start) <= now.date() <= date.fromisoformat(end):
                 return "out of office"
         if not ignore_cap and "daily_cap" in info:
-            today = self.db.execute("SELECT COUNT(*) FROM assignments WHERE rep=? AND substr(assigned_at,1,10)=?",
-                                    (rep, now.date().isoformat())).fetchone()[0]
+            # Leads received today, not leads still held: losing one to reassignment does not free a slot.
+            today = (self.db.execute("SELECT n FROM daily_load WHERE rep=? AND day=?",
+                                     (rep, now.date().isoformat())).fetchone() or (0,))[0]
             if today >= info["daily_cap"]:
                 return f"daily cap {info['daily_cap']} reached"
         return None
@@ -121,6 +123,8 @@ class Router:
         due = add_business_minutes(now, self.cfg["sla_minutes"], self.cfg["business_hours"])
         self.db.execute("INSERT OR REPLACE INTO assignments VALUES (?,?,?,?,?, 'open', ?, NULL)",
                         (lead_id, rep, pool, now.isoformat(), due.isoformat(), reassignments))
+        self.db.execute("INSERT INTO daily_load VALUES (?,?,1) ON CONFLICT(rep, day) DO UPDATE SET n=n+1",
+                        (rep, now.date().isoformat()))
         self._log(lead_id, now, "assigned", f"{rep} ({why}); first touch due {due:%a %Y-%m-%d %H:%M} UTC")
         self.db.commit()
         return {"lead": lead_id, "status": "assigned", "rep": rep, "pool": pool, "why": why, "due_at": due}
@@ -130,6 +134,12 @@ class Router:
         lead_id = lead["id"]
         domain = lead.get("email", "").rsplit("@", 1)[-1].lower()
         lead = {**lead, "email_domain": domain}
+        prior = self.db.execute("SELECT rep, pool, due_at, status FROM assignments WHERE lead_id=?", (lead_id,)).fetchone()
+        if prior:  # webhook retry or a re-run: never overwrite an assignment or spend a rotation turn
+            self._log(lead_id, now, "duplicate", f"already routed to {prior[0]} ({prior[3]}); ignored")
+            self.db.commit()
+            return {"lead": lead_id, "status": "duplicate", "rep": prior[0], "pool": prior[1],
+                    "why": f"already routed ({prior[3]})", "due_at": datetime.fromisoformat(prior[2])}
         self._log(lead_id, now, "received", f"{lead.get('email')} from {lead.get('company') or 'unknown company'}")
         for rule in self.cfg.get("disqualify", []):
             if matches(lead, rule["when"]):
@@ -138,7 +148,7 @@ class Router:
                 return {"lead": lead_id, "status": "disqualified", "rep": None, "why": rule["name"]}
         owner = self.cfg.get("account_owners", {}).get(domain)
         if owner:
-            why = self._unavailable(owner, now, ignore_cap=True)
+            why = "not in reps config" if owner not in self.cfg["reps"] else self._unavailable(owner, now, ignore_cap=True)
             if not why:
                 return self._assign(lead_id, owner, None, now, f"owns existing account {domain}")
             self._log(lead_id, now, "skip", f"account owner {owner}: {why}; falling back to territory rules")
@@ -153,8 +163,9 @@ class Router:
         return self._assign(lead_id, fallback, None, now, "no rule or no available rep; fallback owner")
 
     def touch(self, lead_id: str, now: datetime) -> bool:
-        """Record the rep's first response. Returns True when inside the SLA."""
-        row = self.db.execute("SELECT rep, due_at FROM assignments WHERE lead_id=? AND status='open'",
+        """Record the first response, from the rep or from the manager after escalation.
+        Returns True when inside the SLA."""
+        row = self.db.execute("SELECT rep, due_at FROM assignments WHERE lead_id=? AND status IN ('open','escalated')",
                               (lead_id,)).fetchone()
         if not row:
             return False

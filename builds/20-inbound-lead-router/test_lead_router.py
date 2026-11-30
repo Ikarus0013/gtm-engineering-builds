@@ -129,5 +129,41 @@ class SlaTest(unittest.TestCase):
         self.assertIn("eli (rule 'catch-all', round-robin)", steps[3][1])
 
 
+class RegressionTest(unittest.TestCase):
+    def test_routing_the_same_lead_twice_changes_nothing(self):
+        r = Router(config())
+        first = r.route(lead(1), MON_10)
+        r.touch("L1", datetime(2026, 3, 2, 10, 5))
+        again = r.route(lead(1), datetime(2026, 3, 2, 10, 6))  # webhook retry
+        self.assertEqual((again["status"], again["rep"], again["due_at"]), ("duplicate", first["rep"], first["due_at"]))
+        self.assertEqual(r.db.execute("SELECT status FROM assignments WHERE lead_id='L1'").fetchone()[0], "responded")
+        fresh = Router(config())
+        fresh.route(lead(1), MON_10)
+        # the retry did not consume a rotation turn: lead 2 lands where it would have without it
+        self.assertEqual(r.route(lead(2), MON_10)["rep"], fresh.route(lead(2), MON_10)["rep"])
+
+    def test_manager_response_after_escalation_is_recorded(self):
+        r = Router(config())
+        r.route(lead(1), MON_10)
+        r.check_sla(datetime(2026, 3, 2, 10, 16))
+        r.check_sla(datetime(2026, 3, 2, 10, 40))  # escalated to mia
+        self.assertFalse(r.touch("L1", datetime(2026, 3, 2, 11, 0)))  # recorded, but late
+        status, responded = r.db.execute("SELECT status, responded_at FROM assignments WHERE lead_id='L1'").fetchone()
+        self.assertEqual((status, responded), ("responded", "2026-03-02T11:00:00"))
+
+    def test_daily_cap_counts_leads_received_not_leads_held(self):
+        cfg = config()
+        cfg["reps"]["dee"]["daily_cap"] = 1
+        r = Router(cfg)
+        self.assertEqual(r.route(lead(1), MON_10)["rep"], "dee")
+        r.check_sla(datetime(2026, 3, 2, 10, 16))  # dee loses L1 to eli
+        self.assertEqual(r.route(lead(2), datetime(2026, 3, 2, 10, 17))["rep"], "eli")
+
+    def test_thousands_separator_and_unknown_account_owner(self):
+        self.assertTrue(matches({"employees": "1,200"}, [{"field": "employees", "op": "gte", "value": 1000}]))
+        res = Router(config(account_owners={"acme.example": "zed"})).route(lead(1, "new@acme.example"), MON_10)
+        self.assertEqual(res["rep"], "dee")
+
+
 if __name__ == "__main__":
     unittest.main()

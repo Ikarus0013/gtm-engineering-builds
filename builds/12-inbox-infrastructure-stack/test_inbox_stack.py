@@ -86,5 +86,104 @@ class AuditTest(unittest.TestCase):
                          ["v=spf1 include:_spf.mailhost.example ~all"])
 
 
+
+class AuditRegressionTest(unittest.TestCase):
+    def test_spf_counts_cidr_terms_and_repeated_includes(self):
+        resolver = fixture_resolver({"n.example|TXT": ["v=spf1 a mx ~all"], "loop.example|TXT": ["v=spf1 include:loop.example ~all"]})
+        self.assertEqual(spf_lookups("v=spf1 a/24 mx/24 ip4:192.0.2.0/24 ~all", resolver), 2)
+        self.assertEqual(spf_lookups("v=spf1 include:n.example include:n.example ~all", resolver), 6)
+        self.assertEqual(spf_lookups("v=spf1 include:loop.example ~all", resolver), 2)   # loop is cut, not followed
+
+    def test_plan_rejects_nonsense_and_spreads_mailboxes_evenly(self):
+        for kwargs in ({"daily_volume": 0}, {"daily_volume": 100, "per_mailbox_cap": 0}):
+            with self.assertRaises(ValueError):
+                plan(**{"primary_domain": "acme.example", **kwargs})
+        p = plan(100, "acme.example")
+        self.assertEqual([len(row["mailboxes"]) for row in p["layout"]], [2, 2])
+        self.assertEqual(sum(len(row["mailboxes"]) for row in p["layout"]), p["mailboxes"])
+
+    def test_cli_audit_refuses_to_grade_a_real_domain_against_sample_data(self):
+        import contextlib, io, sys
+        from unittest import mock
+        import inbox_stack
+        with mock.patch.object(sys, "argv", ["inbox_stack.py", "audit", "yourbrand.example"]), \
+                contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as exit_:
+            inbox_stack.main()
+        self.assertEqual(exit_.exception.code, 2)
+        self.assertIn("--live", err.getvalue())
+        with mock.patch.object(sys, "argv", ["inbox_stack.py", "plan", "--volume", "0", "--domain", "acme.example"]), \
+                contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exit_:
+            inbox_stack.main()
+        self.assertEqual(exit_.exception.code, 2)
+
+
+class DistributeTest(unittest.TestCase):
+    def setUp(self):
+        from inbox_stack import todays_caps
+        self.plan = plan(600, "acme.example")
+        self.caps = todays_caps(self.plan, business_day=5)       # 13 per mailbox on day 5
+
+    def test_ramp_caps(self):
+        from inbox_stack import todays_caps
+        self.assertEqual({m["cap"] for m in self.caps}, {13})
+        self.assertEqual({m["cap"] for m in todays_caps(self.plan, 99)}, {30})
+
+    def test_load_is_level_and_never_exceeds_a_cap(self):
+        from inbox_stack import distribute
+        d = distribute(240, self.caps)
+        self.assertEqual(set(d["assigned"].values()), {10})
+        self.assertEqual(set(d["per_domain"].values()), {30})
+        self.assertEqual(d["overflow"], 0)
+
+    def test_paused_mailbox_gets_nothing_and_overflow_is_reported_not_squeezed_in(self):
+        from inbox_stack import distribute
+        self.caps[0]["cap"] = 0
+        d = distribute(1000, self.caps)
+        self.assertEqual(d["assigned"][self.caps[0]["address"]], 0)
+        self.assertEqual(max(d["assigned"].values()), 13)
+        self.assertEqual(d["overflow"], 1000 - 23 * 13)
+
+    def test_domain_cap_and_rotation(self):
+        from inbox_stack import distribute
+        d = distribute(1000, self.caps, domain_cap=20)
+        self.assertEqual(set(d["per_domain"].values()), {20})
+        first = lambda rotate: max(distribute(1, self.caps, rotate=rotate)["assigned"].items(), key=lambda kv: kv[1])[0]
+        self.assertNotEqual(first(0), first(1))
+        self.assertEqual(distribute(5, []), {"assigned": {}, "per_domain": {}, "overflow": 5})
+
+
+class PlacementTest(unittest.TestCase):
+    SEEDS = [{"provider": "gmail", "address": "a@gmail.example", "host": "h", "password_env": "X"},
+             {"provider": "gmail", "address": "b@gmail.example", "host": "h", "password_env": "X"},
+             {"provider": "outlook", "address": "c@outlook.example", "host": "h", "password_env": "X"},
+             {"provider": "outlook", "address": "d@outlook.example", "host": "h", "password_env": "X"}]
+    LANDED = {"a@gmail.example": {"INBOX": ["Hi [tok-123456]"]},
+              "b@gmail.example": {"[Gmail]/Spam": ["Hi [tok-123456]"]},
+              "c@outlook.example": {"INBOX": ["Hi [other-token]"], "Junk Email": []}}
+
+    def connect(self, seed):
+        from _placement import FakeIMAP
+        if seed["address"] not in self.LANDED:
+            raise ConnectionError("login failed")
+        return FakeIMAP(self.LANDED[seed["address"]])
+
+    def test_finds_inbox_spam_missing_and_survives_a_broken_seed(self):
+        from _placement import check_placement, summarize
+        results = check_placement(self.SEEDS, "tok-123456", self.connect)
+        self.assertEqual([r["placement"] for r in results], ["inbox", "spam", "missing", "error"])
+        summary = summarize(results)
+        self.assertEqual(summary["gmail"]["inbox_rate"], 0.5)
+        self.assertEqual((summary["outlook"]["missing"], summary["outlook"]["error"], summary["outlook"]["inbox_rate"]), (1, 1, 0.0))
+
+    def test_token_is_validated_and_live_password_comes_only_from_the_environment(self):
+        import os
+        from _placement import check_placement, imap_connect
+        with self.assertRaises(ValueError):
+            check_placement(self.SEEDS, 'x" OR ALL "', self.connect)
+        os.environ.pop("SEED_TEST_MISSING", None)
+        with self.assertRaises(KeyError):                          # raised before any connection is opened
+            imap_connect({"address": "a@gmail.example", "host": "imap.invalid", "password_env": "SEED_TEST_MISSING"})
+
+
 if __name__ == "__main__":
     unittest.main()

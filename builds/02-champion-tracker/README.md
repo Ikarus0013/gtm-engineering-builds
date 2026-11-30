@@ -66,7 +66,7 @@ flowchart TD
 3. A retitle only counts when the person crosses into a senior title (director, head, VP, C-level). Sideways renames are noise.
 4. Priority is a base per category, plus the champion's strength (exec sponsor, power user, admin), plus seniority of the new title, plus 5 if any warm path exists.
 5. Moves into an open opportunity, into an existing customer, and departures act today. Everything else waits 30 days so the person has settled in and knows what they inherited.
-6. The queue's primary key is contact + new domain + new title. Re-running the same snapshots adds nothing.
+6. A trigger is skipped when it matches the contact's most recent queue row (same new domain and title), so re-running the same snapshots adds nothing, while leaving, rejoining and leaving again queues each time. `Tracker.close(contact_id)` marks a contact's open triggers as handled.
 
 ## Decisions
 

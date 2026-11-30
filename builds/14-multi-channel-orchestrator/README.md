@@ -85,7 +85,8 @@ LinkedIn's User Agreement prohibits bots and automated activity on the site, and
 ## Take it to production
 
 - Use a file-backed database and run `tick` from a single scheduler so two workers never emit the same step.
-- Pass `is_suppressed` a function that calls the [suppression service](../17-suppression-service), and `on_opt_out` one that writes to it.
+- Pass `is_suppressed` a function that calls the [suppression service](../17-suppression-service), and `on_opt_out` one that writes to it. The built-in `opt_outs` table is a safety net for this one database, not a replacement for a shared suppression list.
+- Have reps (or your dialer) call `complete_task(contact_id, step)`; read the live queue from `open_tasks(rep)`.
 - Record events from every channel: email replies, call dispositions logged by the rep, LinkedIn replies the rep marks by hand. Suppression is only as good as the events you feed in.
 - Give reps a way to mark a task done or skipped, and do not advance past a task that was never done if order matters to you.
 - Keep the `log` table. "Why did this person get that email" is a question you will be asked.
@@ -97,7 +98,11 @@ LinkedIn's User Agreement prohibits bots and automated activity on the site, and
 | The scheduler runs twice or restarts mid-run | The step is advanced in the same transaction as the task; a second tick emits nothing |
 | A reply arrives on a channel the system does not watch | Nothing can catch what it is not told. Make event capture part of the rep's workflow |
 | A colleague replies and the rest of the account keeps getting emails | Account-level stop on `replied` and `meeting_booked` |
-| An opt-out is forgotten when the contact is re-enrolled later | `is_suppressed` check at enrolment and before every touch |
+| An opt-out is forgotten when the contact is re-enrolled later | Opt-outs are stored in the orchestrator's own `opt_outs` table by contact id and email, and checked at enrolment and before every touch, even with no `is_suppressed` hook. `restart=True` never overrides one |
+| Re-importing a list restarts people who replied, or revives a bounced address | `enroll` on an existing contact is a no-op unless `restart=True`; a bounce stays on record until the address changes |
+| A rep works a call task queued before the prospect replied | Open human tasks are cancelled on any stop; `open_tasks(rep)` returns only live ones |
+| Contacts with no account stop each other | Account-level stops apply only when the account field is set |
+| An event arrives for a contact id this database has never seen | Logged, returns `False`; an opt-out is still remembered and passed to `on_opt_out` |
 | Email at 03:00 local time | Local business-hours window |
 | Bad phone data produces empty call tasks | Steps without data are skipped and logged |
 | A rep is out and tasks pile up | Caps limit the daily queue; overflow waits rather than vanishing |

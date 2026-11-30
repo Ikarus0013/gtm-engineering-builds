@@ -92,5 +92,15 @@ class DomainTest(unittest.TestCase):
         self.assertEqual(dead["confidence"], 0.0)
 
 
+    def test_audit_regressions(self):
+        from email_pattern_finder import check_domain, parse_name
+        self.assertEqual(parse_name("J. R. Smith"), {"first": ["j"], "last": ["smith"]})
+        self.assertEqual(parse_name("Berg, Zoë"), {"first": ["zoe"], "last": ["berg"]})
+        self.assertEqual(parse_name("Ada Quill, PhD"), {"first": ["ada"], "last": ["quill"]})
+        self.assertEqual(check_domain("a.example", lambda n, t: ["10 mx.notgoogle.com."])["provider"], "other")
+        self.assertEqual(check_domain("a.example", lambda n, t: ["1 aspmx.l.google.com."])["provider"], "google")
+        self.assertEqual(check_domain("a.example", lambda n, t: [""])["accepts_mail"], False)  # no IndexError
+
+
 if __name__ == "__main__":
     unittest.main()

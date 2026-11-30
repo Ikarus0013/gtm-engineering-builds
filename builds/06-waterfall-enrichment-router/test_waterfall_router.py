@@ -1,6 +1,11 @@
 import unittest
 
-from waterfall_router import Provider, Router, validate
+import contextlib
+import io
+import os
+import tempfile
+
+from waterfall_router import Provider, Router, run, validate
 
 REC = {"full_name": "Ada Quill", "domain": "acme.example"}
 
@@ -80,6 +85,31 @@ class RouterTest(unittest.TestCase):
         ok = provider("ok", 0.05, {"email": "ada@acme.example"}, [], base_confidence=0.9)
         res = Router([Provider("down", ("email",), 0.0, boom), ok]).enrich(REC, ["email"])
         self.assertEqual(res.fields["email"]["sources"], ["ok"])
+
+    def test_records_without_key_fields_do_not_share_cache(self):
+        def lookup(record):
+            return {"email": record["name"].split()[0].lower() + "@acme.example"}
+        router = Router([Provider("p", ("email",), 0.01, lookup, base_confidence=0.9)])
+        a = router.enrich({"name": "Ada Quill"}, ["email"])
+        b = router.enrich({"name": "Bram Oduya"}, ["email"])
+        self.assertEqual(a.fields["email"]["value"], "ada@acme.example")
+        self.assertEqual(b.fields["email"]["value"], "bram@acme.example")
+
+    def test_hit_only_billing_is_priced_per_hit(self):
+        hit_only = Provider("hit_only", ("phone",), 0.25, lambda r: {}, bill_on_miss=False, prior_hit_rate=0.1)
+        always = Provider("always", ("phone",), 0.20, lambda r: {}, prior_hit_rate=0.5)
+        router = Router([hit_only, always])
+        self.assertAlmostEqual(router.cost_per_expected_hit(hit_only, ["phone"]), 0.25)
+        self.assertAlmostEqual(router.cost_per_expected_hit(always, ["phone"]), 0.40)
+
+    def test_header_only_csv_does_not_crash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "empty.csv")
+            with open(path, "w") as fh:
+                fh.write("full_name,domain\n")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                run(path, ["email"], 0.5)
+        self.assertIn("no records", out.getvalue())
 
     def test_validators(self):
         self.assertEqual(validate("email", "not-an-email", REC), 0.0)

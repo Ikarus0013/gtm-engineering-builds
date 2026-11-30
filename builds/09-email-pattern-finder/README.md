@@ -103,6 +103,8 @@ What to use instead: known-address inference (this build), a reputable verificat
 - **Aliases and subdomains.** Mail may live at `corp.acme.example` or a parent company's domain. If MX is missing on the website domain, check the domains seen in known addresses.
 - **Guesses that bounce hurt deliverability.** Keep bounce rate low by sending only above a confidence threshold, and ramp slowly on new domains.
 - **Personal data.** A guessed work address is still personal data in many jurisdictions. Have a lawful basis for contacting the person and honour opt-outs (build 17).
+- **Name formats.** "Last, First" is reordered, trailing credentials (", PhD") are dropped, and a leading initial ("J. R. Smith") is kept as the first name while middle initials are dropped. Names that are only initials produce few useful guesses.
+- **Lookalike MX hosts.** Provider detection matches on a dot boundary, so `mx.notgoogle.com` is not read as Google.
 
 ## Extend it
 

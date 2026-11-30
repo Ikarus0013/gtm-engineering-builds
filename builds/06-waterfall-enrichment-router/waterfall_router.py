@@ -96,12 +96,24 @@ class Router:
         return (hits + provider.prior_hit_rate * PRIOR_STRENGTH) / (calls + PRIOR_STRENGTH)
 
     def cost_per_expected_hit(self, provider: Provider, missing: list[str]) -> float:
-        expected = sum(self.hit_rate(provider, f) for f in missing if f in provider.fields)
-        return provider.cost_per_call / expected if expected else float("inf")
+        rates = [self.hit_rate(provider, f) for f in missing if f in provider.fields]
+        expected = sum(rates)
+        if not expected:
+            return float("inf")
+        cost = provider.cost_per_call
+        if not provider.bill_on_miss:  # only billed when at least one field comes back
+            p_miss_all = 1.0
+            for r in rates:
+                p_miss_all *= 1 - r
+            cost *= 1 - p_miss_all
+        return cost / expected
 
     # --- calling ------------------------------------------------------------
     def _key(self, record: dict) -> str:
-        return json.dumps([normalize(record.get(k, "")) for k in self.key_fields])
+        parts = [normalize(record.get(k, "")) for k in self.key_fields]
+        if not any(parts):  # no key columns: fall back to the whole record so strangers never share a cache row
+            parts = sorted((str(k), normalize(v)) for k, v in record.items())
+        return json.dumps(parts)
 
     def _call(self, provider: Provider, record: dict) -> tuple[dict, bool]:
         key = self._key(record)
@@ -230,9 +242,12 @@ def run(path: str, want: list[str], budget: float) -> None:
         filled = ", ".join(f"{f}={v['confidence']:.2f}" for f, v in res.fields.items()
                            if v["confidence"] >= router.min_confidence)
         print(f"{rec['full_name']:<18} ${res.spent:.2f}  {path_taken}\n{'':<18} filled: {filled or '-'}")
+    if not records:
+        print("no records in", path)
+        return
     naive = len(records) * sum(p.cost_per_call for p in router.providers)
-    print(f"\nwaterfall spend ${total:.2f} vs calling every provider ${naive:.2f} "
-          f"({(1 - total / naive) * 100:.0f}% saved)")
+    saved = f"{(1 - total / naive) * 100:.0f}% saved" if naive else "nothing to save"
+    print(f"\nwaterfall spend ${total:.2f} vs calling every provider ${naive:.2f} ({saved})")
     for row in router.report():
         print(f"  {row['provider']:<14} calls={row['calls']:<3} billed=${row['billed']:<6} hit_rates={row['hit_rates']}")
     again = sum(router.enrich(rec, want).spent for rec in records)

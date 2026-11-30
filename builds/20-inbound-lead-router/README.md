@@ -78,6 +78,8 @@ flowchart TD
 | Rotation | Smooth weighted round-robin with persisted credit | Fair over any window, interleaved, and survives restarts | You want to balance by open workload: weight by inverse of open leads |
 | Unavailable reps | Earn no credit while out or capped | Nobody returns from holiday to a flood of make-up leads | Reps are paid on lead count and expect make-up: let credit accrue |
 | SLA clock | Business minutes in one team timezone | A lead at 23:00 should not breach at 23:15 | Follow-the-sun coverage: use hours per pool, or route by who is open now |
+| Duplicate deliveries | A lead id that already has an assignment is returned as `duplicate` and changes nothing | Webhooks retry. A retry must not overwrite a response, restart the timer or spend a rotation turn | A lead should be re-routed on purpose (recycled MQL): give it a new id |
+| Daily cap | Counts leads received that day, including ones later reassigned away | A rep who ignored a lead should not be rewarded with a fresh one | You cap by open workload instead: count open assignments |
 | Breach | Reassign once, then escalate to the manager | One fast retry usually saves the lead. Endless bouncing means nobody owns it | Low volume, high value: page the manager on the first breach |
 | Audit | Every step and skip written at decision time | "Why did I not get this lead?" is the most common routing question | Never remove it. Export it to the warehouse |
 

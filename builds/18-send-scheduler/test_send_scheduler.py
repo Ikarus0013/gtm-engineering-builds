@@ -1,7 +1,7 @@
 import unittest
 from datetime import date, datetime, timezone
 
-from send_scheduler import Config, Mailbox, Send, capacity_report, schedule
+from send_scheduler import Config, Mailbox, Send, capacity_report, parse_start, schedule
 
 UTC = timezone.utc
 MONDAY = datetime(2026, 3, 2, 7, 0, tzinfo=UTC)
@@ -66,6 +66,17 @@ class SchedulerTest(unittest.TestCase):
         plan = schedule(queue, boxes, MONDAY)
         self.assertEqual(plan.slots[0]["mailbox"], "b@x.example")
         self.assertEqual(plan.carry[0]["reason"], "unknown mailbox")
+
+    def test_bad_timezone_carries_one_send_not_the_whole_plan(self):
+        queue = [Send("bad", "p@one.example", "Mars/Phobos"), Send("ok", "p@two.example", "UTC")]
+        plan = schedule(queue, [Mailbox("a@x.example")], MONDAY)
+        self.assertEqual([s["id"] for s in plan.slots], ["ok"])
+        self.assertEqual(plan.carry, [{"id": "bad", "to": "p@one.example", "reason": "unknown timezone 'Mars/Phobos'"}])
+
+    def test_start_with_an_offset_is_converted_to_utc(self):
+        self.assertEqual(parse_start("2026-03-02T09:00:00+02:00"), MONDAY)
+        self.assertEqual(parse_start("2026-03-02T07:00:00"), MONDAY)
+        self.assertEqual(parse_start("2026-03-02T07:00:00Z"), MONDAY)
 
     def test_weekends_and_holidays_are_skipped(self):
         friday_evening = datetime(2026, 3, 6, 18, 0, tzinfo=UTC)

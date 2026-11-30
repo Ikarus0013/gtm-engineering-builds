@@ -8,14 +8,18 @@ Watches bounce, complaint and unsubscribe rates per mailbox and per domain, and 
 - **Two-level thresholds** (warn and pause) for hard bounces, complaints, soft bounces and unsubscribes.
 - An **auto-pause state machine**: active, paused (7-day cooldown), probation (half volume, stricter rules), back to active.
 - **Domain cascade**: a paused domain stops every mailbox on it, including the healthy ones.
-- A **bounce classifier** that maps DSN status codes (`5.1.1`, `5.7.26`, `4.7.0`) to a category and an action.
+- A **bounce classifier** that maps DSN status codes (`5.1.1`, `5.7.26`, `4.7.0`) to a category and an action. Policy and authentication blocks are logged and feed the pause decision: three in a window pause sending at any volume.
+- **Alerts**: an exit code for cron, and an optional Slack incoming-webhook post with `--slack`.
 - A **health score** per entity and a plain-text dashboard.
 
 ## Run it
 
 ```bash
 python3 deliverability_monitor.py demo
-python3 deliverability_monitor.py check stats.csv --today 2026-11-13   # exit code 1 if anything is paused
+python3 deliverability_monitor.py check sample_data/daily_stats.csv --today 2026-11-13 \
+    --bounces sample_data/bounce_log.csv                               # exit code 1 if anything is paused
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/... \
+    python3 deliverability_monitor.py check stats.csv --today 2026-11-13 --slack
 python3 -m unittest -q
 ```
 
@@ -24,16 +28,21 @@ deliverability on 2026-11-13 (last 7 days)
 entity                    state      vol score  sent   hard   cmpl  reply
 getacme.example           active    100%    62   300   4.3%  0.00%   4.7%
                             ! hard_bounce 4.33% over 300 sends (warn at 2.0%)
+                            ! 1 policy/auth block bounce(s) in window (pause at 3)
   ada                     active    100%    97   150   0.0%  0.00%   4.7%
   bram                    paused      0%    56   150   8.7%  0.00%   4.7%
                             ! hard_bounce 8.67% over 150 sends (pause at 5.0%)
+                            ! 1 policy/auth block bounce(s) in window (pause at 3)
+...
 tryacme.example           paused      0%    55   290   0.0%  1.03%   4.5%
                             ! complaint 1.03% over 290 sends (pause at 0.3%)
+...
   dax                     active      0%    94   140   0.0%  0.00%   5.0%
                             ! domain tryacme.example is paused
+...
 ```
 
-Input is one row per mailbox per day: `date,mailbox,sent,hard_bounce,soft_bounce,complaint,reply,unsubscribe`.
+Input is one row per mailbox per day: `date,mailbox,sent,hard_bounce,soft_bounce,complaint,reply,unsubscribe`. Raw bounce messages are optional: `date,mailbox,text`.
 
 ## How it works
 
@@ -41,7 +50,8 @@ Input is one row per mailbox per day: `date,mailbox,sent,hard_bounce,soft_bounce
 flowchart LR
     E[Daily stats per mailbox] --> DB[(SQLite)]
     B[Bounce messages] --> C[DSN classifier]
-    C --> E
+    C --> BL[(Bounce log)]
+    BL -->|policy and auth blocks| T
     DB --> W[7-day window per domain and mailbox]
     W --> T{Rates vs thresholds}
     T -->|under warn| OK[active, 100%]
@@ -49,14 +59,15 @@ flowchart LR
     T -->|over pause| P[paused, 0%]
     P -->|7 days| PR[probation, 50%]
     PR -->|clean for 7 days| OK
-    PR -->|any warn| P
+    PR -->|warn on a pausable metric| P
     OK & WA & P & PR --> D[Dashboard and volume factor]
 ```
 
 1. **Ingest.** Daily counts go into SQLite, keyed by day and mailbox. Re-ingesting a day replaces it, so late corrections are safe.
 2. **Window.** For each entity, sum the last 7 calendar days and divide by sends. Under 50 sends in the window the entity is not judged at all.
 3. **Judge.** Compare each rate with its warn and pause line. Domains are judged first.
-4. **State.** A pause is stored with its date. After 7 days the entity moves to probation at half volume; on probation only mail sent since the restart is counted, and a warn-level rate is enough to pause again.
+4. **State.** A pause is stored with its date. After 7 days the entity moves to probation at half volume; on probation only mail sent since the restart is counted, and a warn-level rate on a metric that can pause (hard bounce, complaint, soft bounce, blocks) is enough to pause again. An unsubscribe spike never pauses, on probation or off it.
+   Policy and authentication blocks from the bounce log are a count rule, not a rate: one in the window is a warning, three pause the entity even under 50 sends. Bounce messages do not change the daily counts, so nothing is counted twice.
 5. **Cascade.** Each mailbox takes the lower of its own volume factor and its domain's.
 6. **Output.** Every decision carries a `volume_factor` (0, 0.5 or 1). Your sender multiplies the mailbox's daily cap by it.
 
@@ -104,7 +115,8 @@ flowchart LR
 | Paused mailbox auto-recovers because it has no recent sends | Sticky stored state with an explicit cooldown |
 | Resumed mailbox goes straight back to the bad list | Half volume and warn-level pause on probation |
 | Complaints are invisible because no feedback loop is set up | Complaint rate reads 0%: treat unsubscribe and reply rates as proxies and wire up Postmaster Tools |
-| Auth failure counted as a bad address | `5.7.x` codes are classified as blocks with a different action |
+| Auth failure counted as a bad address | Every `5.7.x` code (including `5.7.23`, `5.7.25`, `5.7.515`) is classified as a block with a different action |
+| An IP address in the bounce text is read as a status code | Codes that are part of a longer dotted number (`192.5.1.1`) are ignored |
 | Stats arrive late or twice | `INSERT OR REPLACE` on (day, mailbox) |
 
 ## Extend it

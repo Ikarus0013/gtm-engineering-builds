@@ -101,6 +101,7 @@ def cluster(records: list[dict], block_keys, score, threshold: float, id_field="
 
 def account_score(a: dict, b: dict) -> tuple[float, str]:
     da, db = norm_domain(a.get("domain", "")), norm_domain(b.get("domain", ""))
+    da, db = ("" if da in FREE_MAIL else da), ("" if db in FREE_MAIL else db)  # gmail.com identifies nobody
     if da and da == db:
         return 1.0, "same domain"
     s = similarity(norm_company(a["name"]), norm_company(b["name"]))
@@ -121,8 +122,10 @@ def contact_score(a: dict, b: dict) -> tuple[float, str]:
 
 
 def find_duplicate_accounts(accounts: list[dict], threshold=0.88) -> list[dict]:
-    return cluster(accounts, lambda r: (norm_domain(r.get("domain", "")),
-                                        "n:" + norm_company(r["name"])[:4]), account_score, threshold)
+    def keys(r):
+        domain = norm_domain(r.get("domain", ""))
+        return ("" if domain in FREE_MAIL else domain, "n:" + norm_company(r["name"])[:4])
+    return cluster(accounts, keys, account_score, threshold)
 
 
 def find_duplicate_contacts(contacts: list[dict], threshold=0.9) -> list[dict]:
@@ -141,7 +144,8 @@ def merge_plan(group: dict, id_field="id") -> dict:
     the value from the most recently updated record that has one; timestamps
     take the latest. Every choice is listed so a human can veto it."""
     records = group["records"]
-    master = min(records, key=lambda r: (r.get("created_at", ""), r[id_field]))
+    # A blank created_at sorts last: an undated record must not become master by accident.
+    master = min(records, key=lambda r: (r.get("created_at") or "9999", r[id_field]))
     newest_first = sorted(records, key=lambda r: r.get("updated_at", ""), reverse=True)
     fields = {}
     for name in records[0]:
@@ -160,18 +164,25 @@ def merge_plan(group: dict, id_field="id") -> dict:
 
 
 # --- lead-to-account matching ------------------------------------------------
-def match_lead(lead: dict, accounts: list[dict], threshold=0.85, margin=0.03) -> dict:
+def match_lead(lead: dict, accounts: list[dict], threshold=0.85, margin=0.03, master_of=None) -> dict:
+    """Pass every account, including ones about to be merged away, plus `master_of` (merged id -> master id).
+    A merged account's domain and name still identify the company; the lead is attached to its master."""
+    master_of = master_of or {}
     domain = norm_domain(lead.get("email", ""))
     free = domain in FREE_MAIL
     if domain and not free:
-        hits = [a for a in accounts if norm_domain(a.get("domain", "")) == domain]
+        hits = sorted({master_of.get(a["id"], a["id"]) for a in accounts
+                       if norm_domain(a.get("domain", "")) == domain})
         if len(hits) == 1:
-            return {"lead": lead["id"], "account": hits[0]["id"], "method": "domain", "score": 1.0}
+            return {"lead": lead["id"], "account": hits[0], "method": "domain", "score": 1.0}
         if len(hits) > 1:  # duplicates upstream: do not guess
-            return {"lead": lead["id"], "account": None, "method": "review", "score": 1.0,
-                    "candidates": [a["id"] for a in hits]}
+            return {"lead": lead["id"], "account": None, "method": "review", "score": 1.0, "candidates": hits}
     name = norm_company(lead.get("company", ""))
-    scored = sorted(((similarity(name, norm_company(a["name"])), a["id"]) for a in accounts), reverse=True)
+    best: dict[str, float] = {}
+    for a in accounts:  # keep the best-scoring alias per surviving account
+        target = master_of.get(a["id"], a["id"])
+        best[target] = max(best.get(target, 0.0), similarity(name, norm_company(a["name"])))
+    scored = sorted(((s, i) for i, s in best.items()), reverse=True)
     if scored and scored[0][0] >= threshold:
         if len(scored) > 1 and scored[0][0] - scored[1][0] < margin:
             return {"lead": lead["id"], "account": None, "method": "review", "score": round(scored[0][0], 2),
@@ -207,17 +218,20 @@ def run_pipeline(accounts, contacts, leads, today: date) -> dict:
         ref = plan["fields"].get("account_id")
         if ref and ref["value"] in master_of:
             ref["value"] = master_of[ref["value"]]
-    # Match leads against surviving accounts only, so they attach to masters.
+    # ...including contacts that are not duplicates themselves. Without this the plan orphans them.
+    contact_merged = {i for p in contact_plans for i in p["merge"]}
+    repoints = [{"contact": c["id"], "from": c["account_id"], "to": master_of[c["account_id"]]}
+                for c in contacts if c.get("account_id") in master_of and c["id"] not in contact_merged]
+    # Leads attach to masters, but merged-away domains and names still count as evidence.
     merged_away = set(master_of)
-    survivors = [a for a in accounts if a["id"] not in merged_away]
-    matches = [match_lead(lead, survivors) for lead in leads]
+    matches = [match_lead(lead, accounts, master_of=master_of) for lead in leads]
     staleness = [decay(c, today) for c in contacts]
     by_method, by_action = defaultdict(int), defaultdict(int)
     for m in matches:
         by_method[m["method"]] += 1
     for s in staleness:
         by_action[s["action"]] += 1
-    return {"account_merges": account_plans, "contact_merges": contact_plans,
+    return {"account_merges": account_plans, "contact_merges": contact_plans, "contact_repoints": repoints,
             "lead_matches": matches, "staleness": staleness,
             "summary": {"accounts": len(accounts), "duplicate_accounts": len(merged_away),
                         "contacts": len(contacts),
@@ -238,6 +252,8 @@ def print_report(out: dict) -> None:
             for name, f in p["fields"].items():
                 if f["from"] != p["master"]:
                     print(f"    {name} = {f['value']!r} (from {f['from']})")
+    for r in out["contact_repoints"]:
+        print(f"CONTACT repoint {r['contact']}: account {r['from']} -> {r['to']}")
     print()
     for m in out["lead_matches"]:
         target = m["account"] or ("? " + "/".join(m.get("candidates", [])) if m["method"] == "review" else "-")

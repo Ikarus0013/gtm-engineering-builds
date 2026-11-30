@@ -1,0 +1,19 @@
+{
+  "token": "plc-7f3a9c21",
+  "seeds": [
+    {"provider": "gmail", "address": "seed1@gmail.example", "host": "imap.gmail.example", "password_env": "SEED1_APP_PASSWORD"},
+    {"provider": "gmail", "address": "seed2@gmail.example", "host": "imap.gmail.example", "password_env": "SEED2_APP_PASSWORD"},
+    {"provider": "gmail", "address": "seed3@gmail.example", "host": "imap.gmail.example", "password_env": "SEED3_APP_PASSWORD"},
+    {"provider": "outlook", "address": "seed4@outlook.example", "host": "imap.outlook.example", "password_env": "SEED4_APP_PASSWORD"},
+    {"provider": "outlook", "address": "seed5@outlook.example", "host": "imap.outlook.example", "password_env": "SEED5_APP_PASSWORD"},
+    {"provider": "yahoo", "address": "seed6@yahoo.example", "host": "imap.yahoo.example", "password_env": "SEED6_APP_PASSWORD"}
+  ],
+  "landed": {
+    "seed1@gmail.example": {"INBOX": ["Quick question [plc-7f3a9c21]"]},
+    "seed2@gmail.example": {"INBOX": ["Quick question [plc-7f3a9c21]"]},
+    "seed3@gmail.example": {"[Gmail]/Spam": ["Quick question [plc-7f3a9c21]"]},
+    "seed4@outlook.example": {"Junk Email": ["Quick question [plc-7f3a9c21]"]},
+    "seed5@outlook.example": {"INBOX": ["Quick question [plc-7f3a9c21]"]},
+    "seed6@yahoo.example": {"INBOX": ["Something else"]}
+  }
+}

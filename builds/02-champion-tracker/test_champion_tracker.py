@@ -83,6 +83,31 @@ class ChampionTrackerTest(unittest.TestCase):
         self.assertTrue(is_icp({"employees": 50, "industry": "software"}))
         self.assertFalse(is_icp({"employees": 49, "industry": "software"}))
 
+    def test_leaving_rejoining_and_leaving_again_triggers_each_time(self):
+        tracker = Tracker()
+        here, gone = [row("c1", "acme.example", "RevOps Manager")], [row("c1", "", "")]
+        counts = [len(tracker.process(a, b, CHAMPS, [], [], TODAY))
+                  for a, b in ((here, gone), (gone, gone), (here, gone), (here, gone))]
+        self.assertEqual(counts, [1, 0, 0, 0])  # re-runs of the same departure add nothing
+        back = [row("c1", "acme.example", "Director of RevOps")]
+        tracker.process(gone, back, CHAMPS, [], [], TODAY)  # a 'moved' back in
+        self.assertEqual(len(tracker.process(back, gone, CHAMPS, [], [], TODAY)), 1)
+
+    def test_messy_crm_values(self):
+        curr = [dict(row("c1", "new.example", "VP Sales"), company_employees="1,200")]
+        move = detect_moves(PREV, curr)[0]
+        self.assertEqual(move["employees"], 1200)
+        crm = {"new.example": {"status": "Customer ", "open_opp": "No"}}
+        self.assertEqual(classify(move, crm), "existing_customer")
+        self.assertEqual(classify(move, {"new.example": {"status": "Prospect", "open_opp": "YES"}}), "prospect_open_opp")
+
+    def test_close_removes_trigger_from_due_list(self):
+        tracker = Tracker()
+        tracker.process(PREV, [row("c1", "", "")], CHAMPS, [], [], TODAY)
+        self.assertEqual(len(tracker.due(TODAY)), 1)
+        self.assertEqual(tracker.close("c1"), 1)
+        self.assertEqual(tracker.due(TODAY), [])
+
 
 if __name__ == "__main__":
     unittest.main()

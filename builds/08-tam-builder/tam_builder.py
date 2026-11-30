@@ -44,14 +44,24 @@ def tech_set(company: dict) -> set[str]:
 
 
 # --- steps ---------------------------------------------------------------------
-def dedupe(rows: list[dict]) -> tuple[list[dict], int]:
-    seen, out = set(), []
+def to_int(value) -> int:
+    try:
+        return int(float(str(value or 0).replace(",", "")))
+    except ValueError:
+        return 0
+
+
+def dedupe(rows: list[dict]) -> tuple[list[dict], int, int]:
+    """Returns (unique rows, duplicates removed, rows dropped for having no domain)."""
+    seen, out, blank = set(), [], 0
     for row in rows:
         row = {**row, "domain": norm_domain(row.get("domain"))}
-        if row["domain"] and row["domain"] not in seen:
+        if not row["domain"]:
+            blank += 1
+        elif row["domain"] not in seen:
             seen.add(row["domain"])
             out.append(row)
-    return out, len(rows) - len(out)
+    return out, len(rows) - len(out) - blank, blank
 
 
 def icp_fail_reason(company: dict, icp: dict) -> str | None:
@@ -86,14 +96,14 @@ def lookalike(company: dict, best: list[dict], cfg: dict) -> tuple[float, str]:
     sims = sorted(((similarity(company, b, cfg["weights"]), b["domain"]) for b in best), reverse=True)
     if not sims:
         return 0.0, ""
-    top = sims[: cfg.get("top_k", 3)]
+    top = sims[: max(1, int(cfg.get("top_k", 3)))]
     return round(100 * sum(s for s, _ in top) / len(top), 1), top[0][1]
 
 
 def coverage(accounts: list[dict], cfg: dict) -> dict:
     personas = cfg["personas_per_account"]
     needed = len(accounts) * personas
-    found = sum(min(int(a.get("contacts_found") or 0), personas) for a in accounts)
+    found = sum(min(to_int(a.get("contacts_found")), personas) for a in accounts)
     monthly_capacity = cfg["reps"] * cfg["accounts_per_rep_per_month"]
     monthly_sends = cfg["daily_sends"] * cfg["send_days_per_month"]
     months = lambda x, per_month: round(x / per_month, 1) if per_month else math.inf
@@ -102,7 +112,7 @@ def coverage(accounts: list[dict], cfg: dict) -> dict:
         "contacts_needed": needed,
         "contacts_found": found,
         "contact_coverage": round(found / needed, 3) if needed else 0.0,
-        "accounts_with_no_contact": sum(1 for a in accounts if not int(a.get("contacts_found") or 0)),
+        "accounts_with_no_contact": sum(1 for a in accounts if not to_int(a.get("contacts_found"))),
         "rep_capacity_per_month": monthly_capacity,
         "months_to_work_every_account": months(len(accounts), monthly_capacity),
         "emails_to_sequence_found_contacts": found * cfg["steps_per_contact"],
@@ -112,7 +122,7 @@ def coverage(accounts: list[dict], cfg: dict) -> dict:
 
 
 def build(universe: list[dict], customers: list[dict], exclusions: list[dict], config: dict) -> dict:
-    companies, duplicates = dedupe(universe)
+    companies, duplicates, no_domain = dedupe(universe)
     by_domain = {c["domain"]: c for c in companies}
 
     excluded_by = {norm_domain(e["domain"]): e["reason"] for e in exclusions}
@@ -120,7 +130,14 @@ def build(universe: list[dict], customers: list[dict], exclusions: list[dict], c
     excluded_by.update({d: "customer" for d in customer_arr})  # customer wins over any other reason
 
     ranked = sorted(customer_arr, key=lambda d: -customer_arr[d])
-    best = [by_domain[d] for d in ranked if d in by_domain][: config["lookalike"]["best_customers"]]
+    # A customer missing from the universe can still seed the model if its own row carries the attributes.
+    rows = {norm_domain(c["domain"]): {**c, "domain": norm_domain(c["domain"])} for c in customers}
+    seeds = [by_domain.get(d) or (rows[d] if rows[d].get("industry") else None) for d in ranked]
+    best = [b for b in seeds if b][: config["lookalike"]["best_customers"]]
+    warnings = []
+    if not best:
+        warnings.append("no lookalike seed: none of the customers are in the universe (or carry attributes), "
+                        "so every lookalike score is 0 and every account lands in tier 3")
 
     icp_fails, exclusion_hits, tam = Counter(), Counter(), []
     for company in companies:
@@ -136,9 +153,10 @@ def build(universe: list[dict], customers: list[dict], exclusions: list[dict], c
         tam.append({**company, "lookalike_score": score, "looks_like": nearest, "tier": tier})
     tam.sort(key=lambda a: (-a["lookalike_score"], a["domain"]))
     return {
-        "funnel": {"universe_rows": len(universe), "duplicates_removed": duplicates,
+        "funnel": {"universe_rows": len(universe), "duplicates_removed": duplicates, "no_domain": no_domain,
                    "failed_icp": dict(icp_fails), "excluded": dict(exclusion_hits), "tam": len(tam)},
         "best_customers": [b["domain"] for b in best],
+        "warnings": warnings,
         "accounts": tam,
         "coverage": coverage(tam, config["coverage"]),
         "coverage_tier_1": coverage([a for a in tam if a["tier"] == 1], config["coverage"]),
@@ -151,7 +169,11 @@ def report(result: dict, top: int = 10) -> None:
     print(f"universe {f['universe_rows']} rows  -{f['duplicates_removed']} duplicates  "
           f"-{sum(f['failed_icp'].values())} outside ICP {f['failed_icp']}  "
           f"-{sum(f['excluded'].values())} excluded {f['excluded']}  = TAM {f['tam']} accounts")
-    print(f"lookalike seed (best customers by ARR): {', '.join(result['best_customers'])}\n")
+    if f["no_domain"]:
+        print(f"  ({f['no_domain']} more rows dropped for having no domain)")
+    for w in result["warnings"]:
+        print(f"WARNING: {w}")
+    print(f"lookalike seed (best customers by ARR): {', '.join(result['best_customers']) or '-'}\n")
     print(f"{'domain':<22}{'score':>6}  tier  {'looks like':<20} industry    emp   tech")
     for a in result["accounts"][:top]:
         print(f"{a['domain']:<22}{a['lookalike_score']:>6}  {a['tier']:<4}  {a['looks_like']:<20} "

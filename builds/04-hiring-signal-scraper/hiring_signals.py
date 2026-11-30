@@ -44,19 +44,24 @@ SENIORITY = [
     ("director", r"director|head of"),
     ("manager", r"manager|\blead\b|team lead"),
     ("senior", r"senior|\bsr\b|staff|principal"),
-    ("intern", r"intern|apprentice|working student"),
+    ("intern", r"\bintern(ship)?\b|apprentice|working student"),
 ]
+# "Executive Assistant to the CRO" names a leader but is not a leadership hire.
+SUPPORT_ROLE = re.compile(r"\b(executive|administrative|personal) assistant\b|\bassistant to\b|\boffice of the\b")
 LEADERSHIP = {"c_level", "vp", "director"}
 TOOLS = ["Salesforce", "HubSpot", "Outreach", "Salesloft", "Apollo", "ZoomInfo", "Clay", "Gong",
          "Marketo", "Pardot", "6sense", "Clearbit", "Segment", "Snowflake", "BigQuery", "dbt",
          "Looker", "Tableau", "Zendesk", "Intercom", "Gainsight", "Stripe", "NetSuite", "Workato", "Zapier"]
+# Tool names that are also ordinary words: matched case-sensitively and not as a sentence opener.
+AMBIGUOUS_TOOLS = {"Outreach", "Clay", "Segment", "Apollo", "Gong", "Looker", "Stripe", "Intercom"}
 SPIKE_MIN_NEW = 3  # new reqs in one function within one diff
 
 
 def classify(title: str) -> tuple[str, str]:
     t = title.lower()
     function = next((name for name, pat in FUNCTIONS if re.search(pat, t)), "other")
-    seniority = next((name for name, pat in SENIORITY if re.search(pat, t)), "ic")
+    seniority = "ic" if SUPPORT_ROLE.search(t) else next(
+        (name for name, pat in SENIORITY if re.search(pat, t)), "ic")
     return function, seniority
 
 
@@ -66,7 +71,15 @@ def strip_html(text: str) -> str:
 
 
 def extract_tools(text: str, tools: list[str] = TOOLS) -> list[str]:
-    return [t for t in tools if re.search(rf"(?<![\w-]){re.escape(t)}(?![\w-])", text, re.I)]
+    found = []
+    for t in tools:
+        if t in AMBIGUOUS_TOOLS:  # "cold outreach", "Segment the list." are not the products
+            pat, flags = rf"(?<![\w-])(?<![.!?:] )(?<!^){re.escape(t)}(?![\w-])", 0
+        else:
+            pat, flags = rf"(?<![\w-]){re.escape(t)}(?![\w-])", re.I
+        if re.search(pat, text, flags):
+            found.append(t)
+    return found
 
 
 def parse_board(ats: str, raw: str) -> list[dict]:
@@ -107,13 +120,17 @@ class HiringTracker:
         self.db.execute("""CREATE TABLE IF NOT EXISTS jobs (domain TEXT, job_id TEXT, title TEXT,
             function TEXT, seniority TEXT, tools TEXT, first_seen TEXT, last_seen TEXT, closed_on TEXT,
             PRIMARY KEY (domain, job_id))""")
+        self.db.execute("CREATE TABLE IF NOT EXISTS scans (domain TEXT PRIMARY KEY, first_scan TEXT)")
 
     def update(self, domain: str, jobs: list[dict], today: date) -> list[dict]:
         """Store the snapshot and return the signals it produced versus what was known."""
         day = today.isoformat()
-        known = {r[0]: r[1] for r in self.db.execute(
-            "SELECT job_id, function FROM jobs WHERE domain=?", (domain,))}
-        first_run = not known
+        rows = self.db.execute("SELECT job_id, function, closed_on FROM jobs WHERE domain=?", (domain,)).fetchall()
+        known = {r[0]: r[1] for r in rows}
+        was_open = {r[0] for r in rows if r[2] is None}
+        # An empty board is still a baseline: the next scan's reqs are news.
+        first_run = not known and not self.db.execute("SELECT 1 FROM scans WHERE domain=?", (domain,)).fetchone()
+        self.db.execute("INSERT OR IGNORE INTO scans VALUES (?,?)", (domain, day))
         ever_hired = set(known.values())
         new = [j for j in jobs if j["id"] not in known]
         for j in jobs:
@@ -122,7 +139,7 @@ class HiringTracker:
                             (domain, j["id"], j["title"], j["function"], j["seniority"],
                              ",".join(j["tools"]), day, day))
         open_ids = {j["id"] for j in jobs}
-        closed = [jid for jid in known if jid not in open_ids]
+        closed = [jid for jid in was_open if jid not in open_ids]  # only reqs open at the last scan
         self.db.executemany("UPDATE jobs SET closed_on=? WHERE domain=? AND job_id=? AND closed_on IS NULL",
                             [(day, domain, jid) for jid in closed])
         self.db.commit()
@@ -148,9 +165,9 @@ class HiringTracker:
             else:
                 signals.append({"domain": domain, "signal": "new_reqs", "function": fn,
                                 "detail": f"{len(items)} new: {titles}"})
-        if len(closed) >= SPIKE_MIN_NEW and len(closed) >= len(known) / 2:
+        if len(closed) >= SPIKE_MIN_NEW and len(closed) >= len(was_open) / 2:
             signals.append({"domain": domain, "signal": "reqs_pulled",
-                            "detail": f"{len(closed)} of {len(known)} reqs closed at once (filled, or a freeze)"})
+                            "detail": f"{len(closed)} of {len(was_open)} reqs closed at once (filled, or a freeze)"})
         return signals
 
     def open_by_function(self, domain: str) -> dict[str, int]:

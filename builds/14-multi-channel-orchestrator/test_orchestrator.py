@@ -119,5 +119,69 @@ class OrchestratorTest(unittest.TestCase):
         self.assertEqual(orch.tick(MON + timedelta(hours=1)), [])
 
 
+
+class AuditRegressionTest(unittest.TestCase):
+    def test_re_enrolling_never_resurrects_a_stopped_contact_or_a_bounced_address(self):
+        orch = Orchestrator()
+        orch.enroll(contact("c1"), MON)
+        orch.enroll(contact("c2", account="globex.example"), MON)
+        orch.tick(MON)
+        orch.record_event("c1", "opted_out", MON)
+        orch.record_event("c2", "bounced", MON)
+        self.assertEqual(orch.enroll(contact("c1"), MON), "stopped")
+        self.assertEqual(orch.enroll(contact("c1"), MON, restart=True), "stopped")   # opt-out outlives restart
+        self.assertEqual(orch.enroll(contact("c2", account="globex.example"), MON), "active")
+        state = {s["id"]: s for s in orch.states()}
+        self.assertEqual((state["c1"]["status"], state["c2"]["step"]), ("stopped", 1))  # c2 not reset to step 0
+        self.assertEqual(orch.db.execute("SELECT email_valid FROM contacts WHERE id='c2'").fetchone()[0], 0)
+        self.assertEqual([t for t in run_days(orch, MON, 30) if t[1:] == ("email", "c2")], [])
+
+    def test_opt_out_is_remembered_by_email_under_a_new_contact_id(self):
+        orch = Orchestrator()
+        orch.enroll(contact("c1"), MON)
+        orch.record_event("c1", "opted_out", MON)
+        self.assertEqual(orch.enroll(contact("c9", email="C1@acme.example"), MON), "stopped")
+
+    def test_restart_works_for_a_finished_or_not_interested_contact(self):
+        orch = Orchestrator()
+        orch.enroll(contact("c1"), MON)
+        orch.record_event("c1", "not_interested", MON)
+        self.assertEqual(orch.enroll(contact("c1"), MON), "stopped")
+        self.assertEqual(orch.enroll(contact("c1"), MON, restart=True), "active")
+
+    def test_contacts_without_an_account_are_not_colleagues(self):
+        orch = Orchestrator()
+        orch.enroll(contact("c1", account=""), MON)
+        orch.enroll(contact("c2", account=""), MON)
+        orch.record_event("c1", "replied", MON)
+        self.assertEqual({s["id"]: s["status"] for s in orch.states()}, {"c1": "stopped", "c2": "active"})
+
+    def test_unknown_contact_event_does_not_crash_and_opt_out_still_reaches_the_hook(self):
+        seen = []
+        orch = Orchestrator(on_opt_out=seen.append)
+        self.assertFalse(orch.record_event("ghost", "opted_out", MON))
+        self.assertFalse(orch.record_event("ghost", "replied", MON))
+        self.assertEqual(seen, [{"id": "ghost"}])
+        self.assertEqual(orch.enroll(contact("ghost"), MON), "stopped")
+
+    def test_open_human_tasks_are_cancelled_on_stop(self):
+        orch = Orchestrator(sequence=(Step("call", 0, "first_call"), Step("email", 1, "follow_up")))
+        orch.enroll(contact("c1"), MON)
+        orch.enroll(contact("c2", account="globex.example"), MON)
+        orch.tick(MON)
+        self.assertEqual(len(orch.open_tasks("maya")), 2)
+        self.assertTrue(orch.complete_task("c2", 1))
+        orch.record_event("c1", "replied", MON)
+        self.assertEqual(orch.open_tasks(), [])
+        self.assertFalse(orch.complete_task("c1", 1))
+
+    def test_missing_utc_offset_defaults_to_utc(self):
+        orch = Orchestrator()
+        c = contact("c1")
+        del c["utc_offset"]
+        self.assertEqual(orch.enroll(c, MON), "active")
+        self.assertEqual(len(orch.tick(MON)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

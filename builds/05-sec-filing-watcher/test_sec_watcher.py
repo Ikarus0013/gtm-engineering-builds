@@ -90,6 +90,30 @@ class SecWatcherTest(unittest.TestCase):
         self.assertEqual(exec_direction(heading + "The Board appointed Ada Quill."), "appointment")
         self.assertEqual(exec_direction("X retired and Y was named CEO."), "departure and appointment")
 
+    def test_exec_direction_ignores_boilerplate_words(self):
+        self.assertEqual(exec_direction("Bram Oduya, a named executive officer, resigned from the Finance Department."), "departure")
+        self.assertEqual(exec_direction("The Board appointed Ada Quill as CFO. Her offer letter provides severance upon "
+                                        "termination without cause."), "appointment")
+        self.assertEqual(exec_direction("The department was reorganized."), "")
+
+    def test_failed_document_is_retried_and_excerpts_follow(self):
+        rows = [("0001-26-000001", "2026-11-29", "8-K", "5.02", "d.htm")]
+        docs = {}
+        watcher = Watcher(fetcher(rows, docs))
+        first = watcher.check(CO, TODAY)
+        self.assertEqual([(t["trigger"], t["excerpts"]) for t in first], [("exec_change", [])])
+        docs["d.htm"] = "<p>We are investing in artificial intelligence across the sales force.</p>"
+        second = watcher.check(CO, TODAY)
+        self.assertEqual([t["trigger"] for t in second], ["filing_excerpts"])
+        self.assertTrue(second[0]["excerpts"])
+        self.assertEqual(watcher.check(CO, TODAY), [])
+
+    def test_document_retry_gives_up(self):
+        watcher = Watcher(fetcher([("0001-26-000001", "2026-11-29", "8-K", "5.02", "d.htm")], {}))
+        for _ in range(4):
+            watcher.check(CO, TODAY)
+        self.assertEqual(watcher.db.execute("SELECT COUNT(*) FROM doc_retry").fetchone()[0], 0)
+
     def test_to_text_strips_tags_scripts_and_entities(self):
         self.assertEqual(to_text("<p>A&amp;B</p><script>x()</script><style>p{}</style> <b>C</b>"), "A&B C")
 

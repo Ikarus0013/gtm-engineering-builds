@@ -57,7 +57,7 @@ class VisitorTest(unittest.TestCase):
         first = alerts(companies, state, T)
         self.assertEqual((first[0]["owner"], first[0]["score"]), ("Priya", 25))
         self.assertEqual(alerts(companies, state, T + 3600), [])
-        self.assertEqual(len(alerts(companies, state, T + 25 * 3600)), 1)
+        self.assertEqual(len(alerts(companies, state, T + 25 * 3600, fresh_hours=48)), 1)
 
     def test_customer_docs_traffic_does_not_alert_but_net_new_does(self):
         views = [view("203.0.113.70", p) for p in ("/docs/a", "/docs/b", "/docs/c", "/integrations/x", "/security")]
@@ -88,6 +88,32 @@ class VisitorTest(unittest.TestCase):
         companies = {"acme": {"org": "Acme, Inc.", "domain": ""}}
         match_crm(companies, [{"domain": "acme.example", "name": "ACME", "status": "prospect", "owner": "P"}])
         self.assertEqual(companies["acme"]["account"]["owner"], "P")
+
+    def test_top_pages_tie_break_is_stable(self):
+        views = [view("203.0.113.70", p) for p in ("/security", "/integrations/b", "/integrations/a", "/demo")]
+        companies, _ = identify(views, self.resolve)
+        self.assertEqual(companies["acme.example"]["top_pages"], ["/demo", "/integrations/a", "/integrations/b"])
+
+    def test_stale_visits_do_not_alert(self):
+        companies, _ = identify([view("203.0.113.70", "/demo"), view("203.0.113.70", "/pricing")], self.resolve)
+        match_crm(companies, [])
+        self.assertEqual(alerts(companies, {}, now=T + 30 * 86400), [])
+        self.assertEqual(len(alerts(companies, {}, now=T + 3600)), 1)
+        self.assertEqual(len(alerts(companies, {}, now=T + 30 * 86400, fresh_hours=31 * 24)), 1)
+
+    def test_rdap_never_sees_internal_ips(self):
+        asked = []
+        def fetch(url):
+            asked.append(url)
+            return json.dumps({"name": "PRIVATE-ADDRESS-ABLK-RFC1918-IANA-RESERVED"})
+        resolve = rdap_resolver(fetch)
+        self.assertIsNone(resolve("10.0.0.5"))
+        self.assertIsNone(resolve("not-an-ip"))
+        self.assertEqual(asked, [])
+
+    def test_null_user_agent_counts_as_bot(self):
+        _, funnel = identify([{"ts": T, "ip": "203.0.113.70", "path": "/pricing", "user_agent": None}], self.resolve)
+        self.assertEqual(funnel["bot"], 1)
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ Labels every inbound reply, extracts the facts you need to act on it, and routes
 - A **rule-based classifier** with eight labels: `positive`, `referral`, `objection`, `not_now`, `unsubscribe`, `ooo`, `bounce`, `wrong_person`, plus `unclear`.
 - **Fact extraction**: out-of-office return date and the date to resume, referred contact name and email, snooze date for "not now", erasure-request flag.
 - A **date parser** for ISO, US and European numeric dates, month names, weekdays and relative phrases ("next week", "in two weeks", "Q2").
-- A **router** that returns an action and an event for the [orchestrator](../14-multi-channel-orchestrator), and posts a Slack-shaped payload through an injectable `post=` function.
+- A **router** that returns an action and an event for the [orchestrator](../14-multi-channel-orchestrator), and posts a Slack payload through an injectable `post=` function. A real incoming-webhook sender is included and is only used with `--slack`. Channels per label are configurable.
 - An **`llm=` hook** that is only called when the rules are not confident.
 - A **labelled sample set** and an accuracy report, so every rule change is measured.
 
@@ -16,8 +16,15 @@ Labels every inbound reply, extracts the facts you need to act on it, and routes
 
 ```bash
 python3 reply_classifier.py demo
+python3 reply_classifier.py classify sample_data/replies.jsonl --today 2026-11-30
 python3 -m unittest -q
+
+# post for real: the webhook URL comes from the environment, never from a file
+SLACK_WEBHOOK_URL=https://hooks.slack.com/services/... \
+  python3 reply_classifier.py classify replies.jsonl --slack --channels channels.json
 ```
+
+`channels.json` maps a label (or `review`) to a channel, for example `{"positive": "#ae-inbox", "review": "#revops"}`. A Slack incoming webhook is bound to one channel, so the channel in the payload only matters if your `post=` function uses it.
 
 ```
 r01  positive       67%  notify_rep
@@ -54,7 +61,7 @@ flowchart TD
     X --> RT[route: action, event, Slack payload]
 ```
 
-1. **Clean.** Everything from the first reply header (`On ... wrote:`, `From: / Sent:`, `--- Original Message ---`) down is removed, then quoted `>` lines, then the signature starting at a sign-off line near the end. This matters more than any rule: your own email contains "unsubscribe" and "interested", and without cleaning every reply matches both.
+1. **Clean.** Everything from the first reply header (`On ... wrote:`, `From: / Sent:`, `--- Original Message ---`) down is removed, then quoted `>` lines, then the signature starting at a sign-off line near the end. A sign-off word on the first line ("Thanks," followed by the actual message) is not treated as a signature. This matters more than any rule: your own email contains "unsubscribe" and "interested", and without cleaning every reply matches both.
 2. **Hard rules in priority order.** Bounce, then unsubscribe, then out-of-office. An opt-out wins over anything else in the message.
 3. **Scoring.** The remaining five labels each have weighted patterns. Confidence is `top / (top + runner-up + 1)`: one strong match scores 75%, two competing labels score under 50%.
 4. **Review.** Under 60% the message goes to the `llm=` hook if you passed one. Otherwise it keeps the best guess and is flagged `needs_review`.
@@ -78,7 +85,7 @@ flowchart TD
 | Rules before model | Regex patterns with weights | Free, instant, explainable, and they handle the bulk: opt-outs, auto-replies and bounces are formulaic | Never remove them; add the LLM for the ambiguous remainder |
 | Opt-out priority | Checked before scoring, beats every other label | Missing one opt-out costs more than missing ten positives, and it is a legal requirement | Never |
 | Hostile replies | "How did you get my address", "leave me alone" count as unsubscribe | The safest reading is the right one | Never |
-| LLM hook | A plain function `llm(text, labels) -> label`, called only under 60% confidence | Keeps cost near zero and makes the model swappable and testable | You have labelled data showing the model beats the rules on a label: route that label to it directly |
+| LLM hook | A plain function `llm(text, labels) -> label`, called only under 60% confidence. A label it returns that is not in `ROUTES` is discarded and the message goes to review | Keeps cost near zero and makes the model swappable and testable | You have labelled data showing the model beats the rules on a label: route that label to it directly |
 | Low confidence without a model | Keep the best guess, flag `needs_review`, post to `#reply-review` | A human reading 20% of replies is cheap; a wrong auto-action is not | Volume makes review impractical: add the LLM |
 | "until X" | Back the day after X | "Until Friday" usually means returning Monday | Your audience writes "until" to mean the return day |
 | Resume date | Next business day after the return date | Their first morning back is the worst moment to arrive | You prefer a longer buffer |
@@ -89,7 +96,7 @@ flowchart TD
 ## Free stack and data sources
 
 - **Reading the inbox**: `imaplib` and `email` in the standard library, or your sending tool's reply webhook.
-- **Slack**: an incoming webhook URL is free. `post=` can be `lambda p: urllib.request.urlopen(url, json.dumps(p).encode())`.
+- **Slack**: an incoming webhook URL is free. `slack_webhook_poster(url)` returns a ready `post=` function; the CLI reads the URL from `SLACK_WEBHOOK_URL`.
 - **LLM hook**: a local model through Ollama costs nothing; a hosted API costs a fraction of a cent per reply when called only for the low-confidence share.
 - **Labelled data**: export last quarter's replies and label them yourself. An hour of labelling beats a week of rule guessing.
 
@@ -106,10 +113,12 @@ flowchart TD
 | What goes wrong | Guard |
 |---|---|
 | Your own quoted email triggers "unsubscribe" or "interested" | `clean` runs before any pattern |
-| "Not interested" matches "interested" | Negative lookbehind on the positive pattern, with a test |
+| "Not interested", "not really interested", "no longer interested" match "interested" | Negated phrases are rewritten to "not interested" before scoring, with tests |
 | A polite opt-out is read as positive | Opt-out is checked first |
 | Out-of-office with "contact Leo for urgent matters" is read as a referral | Auto-reply check runs before scoring; the backup contact is stored as a fact only |
-| A date like "February 31" or a year-less date in the past | Invalid dates are dropped; year-less dates roll to the next occurrence |
+| A date like "February 31" or a year-less date in the past | Invalid dates are dropped. A year-less date more than 60 days back rolls to next year; a recent one is kept, so a stale "out of office until Nov 28" resumes on the next business day, not in a year |
+| "3 marketing tools" or "24/7" read as a date | Month names must be whole words; `24/7` is skipped. Year-less numeric dates stay ambiguous: check `snooze_until` before trusting it |
+| A reply containing `<!channel>` pings your Slack workspace | `&`, `<` and `>` are escaped before posting |
 | Sarcasm, indirect objections, other languages | Low confidence goes to review or the LLM hook. Rules cover English only |
 | Rule change silently breaks another label | Sample-set accuracy test fails under 90% |
 

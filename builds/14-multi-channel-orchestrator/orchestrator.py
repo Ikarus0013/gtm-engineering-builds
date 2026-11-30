@@ -75,7 +75,8 @@ class Orchestrator:
             CREATE TABLE IF NOT EXISTS enrollments (contact_id TEXT PRIMARY KEY, step INTEGER, due TEXT,
                 status TEXT, reason TEXT);
             CREATE TABLE IF NOT EXISTS tasks (day TEXT, rep TEXT, contact_id TEXT, channel TEXT, kind TEXT,
-                template TEXT, step INTEGER);
+                template TEXT, step INTEGER, status TEXT DEFAULT 'open');
+            CREATE TABLE IF NOT EXISTS opt_outs (key TEXT PRIMARY KEY, ts TEXT);
             CREATE TABLE IF NOT EXISTS log (ts TEXT, contact_id TEXT, event TEXT, detail TEXT);
         """)
 
@@ -85,18 +86,37 @@ class Orchestrator:
     def _local(self, now: datetime, contact) -> datetime:
         return now + timedelta(hours=int(contact["utc_offset"] or 0))
 
-    def enroll(self, contact: dict, now: datetime) -> str:
-        self.db.execute("INSERT OR REPLACE INTO contacts VALUES (?,?,?,?,?,?,?,?,1)", tuple(
-            contact.get(k) or (0 if k == "utc_offset" else "") for k in
-            ("id", "name", "account", "rep", "email", "phone", "linkedin_url", "utc_offset")))
-        if self.is_suppressed(contact):
+    def _opted_out(self, contact) -> bool:
+        """Built-in memory of opt-outs, by contact id and by email. Survives re-enrollment."""
+        keys = [f"id:{contact['id']}"] + ([f"email:{contact['email'].strip().lower()}"] if contact["email"] else [])
+        marks = ",".join("?" * len(keys))
+        return self.db.execute(f"SELECT 1 FROM opt_outs WHERE key IN ({marks})", keys).fetchone() is not None
+
+    def _blocked(self, contact) -> bool:
+        return self._opted_out(contact) or self.is_suppressed(dict(contact))
+
+    def enroll(self, contact: dict, now: datetime, restart: bool = False) -> str:
+        """Add a contact to the sequence. Enrolling someone who is already in it changes nothing:
+        a stopped or finished contact only starts again with restart=True, and never after an opt-out."""
+        c = {k: contact.get(k) or (0 if k == "utc_offset" else "") for k in
+             ("id", "name", "account", "rep", "email", "phone", "linkedin_url", "utc_offset")}
+        old = self.db.execute("SELECT c.email, c.email_valid, e.status, e.reason FROM contacts c "
+                              "LEFT JOIN enrollments e ON e.contact_id = c.id WHERE c.id=?", (c["id"],)).fetchone()
+        # A bounce stays on record unless the address itself changed.
+        valid = 0 if old and not old["email_valid"] and old["email"].lower() == str(c["email"]).lower() else 1
+        self.db.execute("INSERT OR REPLACE INTO contacts VALUES (?,?,?,?,?,?,?,?,?)", (*c.values(), valid))
+        if self._blocked(c):
             status, reason = "stopped", "suppressed"
+        elif old and old["status"] and not (restart and old["status"] != "active"):
+            self._log(now, c["id"], "enroll_ignored", f"already {old['status']}")
+            self.db.commit()
+            return old["status"]
         else:
             status, reason = "active", ""
-        due = add_business_days(self._local(now, contact).date(), self.sequence[0].delay_days)
+        due = add_business_days(self._local(now, c).date(), self.sequence[0].delay_days)
         self.db.execute("INSERT OR REPLACE INTO enrollments VALUES (?,?,?,?,?)",
-                        (contact["id"], 0, due.isoformat(), status, reason))
-        self._log(now, contact["id"], "enrolled", reason)
+                        (c["id"], 0, due.isoformat(), status, reason))
+        self._log(now, c["id"], "enrolled", reason)
         self.db.commit()
         return status
 
@@ -115,7 +135,7 @@ class Orchestrator:
             local = self._local(now, row)
             if local.weekday() >= 5 or not (self.window[0] <= local.hour < self.window[1]):
                 continue
-            if self.is_suppressed(dict(row)):
+            if self._blocked(row):
                 self._stop(now, row["id"], "suppressed")
                 continue
             idx, due = row["step"], date.fromisoformat(row["due"])
@@ -135,8 +155,9 @@ class Orchestrator:
                 task = {"day": today, "rep": row["rep"], "contact_id": row["id"], "name": row["name"],
                         "channel": step.channel, "kind": "send" if step.channel in AUTOMATED else "task",
                         "template": step.template, "step": idx + 1}
-                self.db.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,?)", (
-                    today, task["rep"], task["contact_id"], task["channel"], task["kind"], task["template"], idx + 1))
+                self.db.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?)", (
+                    today, task["rep"], task["contact_id"], task["channel"], task["kind"], task["template"], idx + 1,
+                    "sent" if task["kind"] == "send" else "open"))
                 emitted.append(task)
                 idx += 1
                 if idx < len(self.sequence):  # never two touches on the same day
@@ -154,25 +175,48 @@ class Orchestrator:
     def _stop(self, now: datetime, contact_id: str, reason: str) -> None:
         changed = self.db.execute("UPDATE enrollments SET status='stopped', reason=? "
                                   "WHERE contact_id=? AND status='active'", (reason, contact_id)).rowcount
-        if changed:
-            self._log(now, contact_id, "stopped", reason)
+        # A call task still sitting in a rep's queue must not be worked after the stop.
+        cancelled = self.db.execute("UPDATE tasks SET status='cancelled' WHERE contact_id=? AND status='open'",
+                                    (contact_id,)).rowcount
+        if changed or cancelled:
+            self._log(now, contact_id, "stopped", f"{reason}; cancelled_tasks={cancelled}")
 
-    def record_event(self, contact_id: str, event: str, now: datetime) -> None:
-        """Feed in anything that happened on any channel: a reply, a booking, an opt-out, a bounce."""
+    def complete_task(self, contact_id: str, step: int) -> bool:
+        """A rep did the LinkedIn or call task. Returns False if it was already done or cancelled."""
+        done = self.db.execute("UPDATE tasks SET status='done' WHERE contact_id=? AND step=? AND status='open'",
+                               (contact_id, step)).rowcount > 0
+        self.db.commit()
+        return done
+
+    def open_tasks(self, rep: str | None = None) -> list[dict]:
+        rows = self.db.execute("SELECT * FROM tasks WHERE status='open' AND (? IS NULL OR rep=?) ORDER BY day, rowid",
+                               (rep, rep))
+        return [dict(r) for r in rows]
+
+    def record_event(self, contact_id: str, event: str, now: datetime) -> bool:
+        """Feed in anything that happened on any channel: a reply, a booking, an opt-out, a bounce.
+        Returns False for a contact this orchestrator has never seen; an opt-out is still remembered."""
         contact = self.db.execute("SELECT * FROM contacts WHERE id=?", (contact_id,)).fetchone()
-        self._log(now, contact_id, event)
+        self._log(now, contact_id, event, "" if contact else "unknown contact")
+        if event == "opted_out":
+            keys = [f"id:{contact_id}"] + ([f"email:{contact['email'].strip().lower()}"]
+                                           if contact and contact["email"] else [])
+            self.db.executemany("INSERT OR IGNORE INTO opt_outs VALUES (?,?)", [(k, now.isoformat()) for k in keys])
+            self.on_opt_out(dict(contact) if contact else {"id": contact_id})
+        if contact is None:
+            self.db.commit()
+            return False
         if event == "bounced":  # the address is dead, the person is not: other channels continue
             self.db.execute("UPDATE contacts SET email_valid=0 WHERE id=?", (contact_id,))
         elif event in STOP_RULES:
             own_reason, account_reason = STOP_RULES[event]
             self._stop(now, contact_id, own_reason)
-            if event == "opted_out":
-                self.on_opt_out(dict(contact))
-            if account_reason:
+            if account_reason and (contact["account"] or "").strip():  # no account is not a shared account
                 for (other,) in self.db.execute("SELECT id FROM contacts WHERE account=? AND id<>?",
                                                 (contact["account"], contact_id)).fetchall():
                     self._stop(now, other, account_reason)
         self.db.commit()
+        return True
 
     def resume(self, contact_id: str, now: datetime) -> None:
         """A rep decides a colleague-stopped contact should continue after all."""

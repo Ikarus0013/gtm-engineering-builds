@@ -89,8 +89,34 @@ class DetectorTest(unittest.TestCase):
         self.assertIn("6sense", {t["name"] for t in d["added"]})
         self.assertIn("WordPress", {t["name"] for t in d["removed"]})
         self.assertNotIn("Intercom", {t["name"] for t in d["added"] + d["removed"]})
-        self.assertEqual(diff(jan, jan), {"added": [], "removed": [], "replaced": []})
+        self.assertEqual(diff(jan, jan), {"added": [], "removed": [], "replaced": [], "unverified": []})
         json.dumps(jan)  # snapshots must be serialisable for storage
+
+
+    def test_audit_regressions(self):
+        def tech(name, category, where="script"):
+            return {"name": name, "category": category, "confidence": 0.9, "evidence": [{"where": where, "match": "x"}]}
+        # two out, two in: not four "replacements"
+        old = {"technologies": [tech("A", "chat"), tech("B", "chat")], "errors": []}
+        new = {"technologies": [tech("C", "chat"), tech("D", "chat")], "errors": []}
+        d = diff(old, new)
+        self.assertEqual(d["replaced"], [])
+        self.assertEqual((len(d["added"]), len(d["removed"])), (2, 2))
+        # a failed homepage fetch is not a removal of everything seen in HTML
+        failed = {"technologies": [], "errors": ["http: TimeoutError"]}
+        mixed = {"technologies": [tech("A", "chat"), tech("M", "email_provider", "mx")], "errors": []}
+        d = diff(mixed, failed)
+        self.assertEqual([t["name"] for t in d["removed"]], ["M"])
+        self.assertEqual([t["name"] for t in d["unverified"]], ["A"])
+        # the same string seen in html and in a script URL is one piece of evidence
+        sig = [{"name": "X", "category": "c", "checks": [
+            {"where": "html", "pattern": "x\\.example", "confidence": 0.9},
+            {"where": "script", "pattern": "x\\.example", "confidence": 0.85},
+            {"where": "cookie", "pattern": "^xid$", "confidence": 0.5}]}]
+        ev = {"html": '<script src="https://x.example/a.js">', "script": ["https://x.example/a.js"], "cookie": []}
+        self.assertEqual(detect(ev, sig)[0]["confidence"], 0.9)
+        ev["cookie"] = ["xid"]
+        self.assertEqual(detect(ev, sig)[0]["confidence"], 0.95)
 
 
 if __name__ == "__main__":

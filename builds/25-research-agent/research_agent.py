@@ -14,6 +14,7 @@ import argparse
 import html
 import json
 import re
+import urllib.request
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -34,7 +35,13 @@ CATEGORIES = {  # checked in order; a sentence gets the first category it matche
 TITLES = {"priority": "Stated priorities", "pain": "Admitted pains", "hiring": "Hiring signals", "metric": "Numbers"}
 STOPWORDS = set("the a an and or of to in on for with is are was were be been it its their our we they that this "
                 "as at by from has have had will not but into about over more than them which who what".split())
-SENTENCE_END = re.compile(r"(?<!Mr\.)(?<!Ms\.)(?<!Dr\.)(?<!Inc\.)(?<=[.!?])\s+(?=[A-Z\"'])")
+SENTENCE_END = re.compile(r"(?<!Mr\.)(?<!Ms\.)(?<!Dr\.)(?<!Inc\.)(?<!U\.S\.)(?<!vs\.)(?<!Corp\.)(?<!Co\.)(?<!Ltd\.)"
+                          r"(?<=[.!?])\s+(?=[A-Z\"'])")
+UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                    "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+SCALES = {"hundred": 100, "thousand": 1000, "million": 10 ** 6, "billion": 10 ** 9}
+NUMBER = r"(?<![\w.])(?:(?:-|minus |negative )(?=\d))?\d[\d,]*(?:\.\d+)?"
 
 
 @dataclass
@@ -63,6 +70,9 @@ def canon(text: str) -> str:
 
 def to_text(raw: str) -> str:
     """Strip markup but keep block boundaries as newlines, so a heading never fuses with a paragraph."""
+    raw = raw.replace("<![CDATA[", " ").replace("]]>", " ")
+    if re.search(r"&lt;/?(p|div|br|li|h[1-6])\b", raw):  # feed bodies carry escaped HTML
+        raw = html.unescape(raw)
     raw = re.sub(r"(?is)<(script|style).*?</\1>", " ", raw)
     raw = re.sub(r"(?i)</(p|div|li|h[1-6]|title|tr|section)>|<br\s*/?>", "\n", raw)
     text = html.unescape(re.sub(r"<[^>]+>", " ", raw))
@@ -79,8 +89,58 @@ def sentences(text: str) -> list[str]:
     return out
 
 
+def spell_out(text: str) -> str:
+    """Rewrite number words as digits ("one hundred thirty-five" -> "135") so they cannot dodge the number check.
+    A lone "one" is left alone: it is usually a pronoun, not a quantity."""
+    words, out, run = re.split(r"(\W+)", text), [], []
+
+    def flush():
+        vals = [w.casefold() for w in run if w.strip(" -")]
+        if vals and vals != ["one"]:
+            total = cur = 0
+            for w in vals:
+                if w in SCALES and SCALES[w] >= 1000:
+                    total, cur = total + max(cur, 1) * SCALES[w], 0
+                elif w == "hundred":
+                    cur = max(cur, 1) * 100
+                else:
+                    cur += UNITS.get(w, TENS.get(w, 0))
+            out.append(str(total + cur) + (run[-1] if not run[-1].strip(" -") else ""))
+        else:
+            out.extend(run)
+        run.clear()
+
+    for tok in words:
+        low = tok.casefold()
+        is_num = low in UNITS or low in TENS or low in SCALES
+        if is_num or (run and tok in (" ", "-")):
+            run.append(tok)
+        else:
+            flush()
+            out.append(tok)
+    flush()
+    return "".join(out)
+
+
+def number_list(text: str) -> list[str]:
+    """Numbers in reading order, sign kept: "-112%" and "minus 112" are not "112"."""
+    text = spell_out(text.replace("\u2212", "-"))
+    return [re.sub(r"^(minus |negative )", "-", n.casefold()).replace(",", "") for n in re.findall(NUMBER, text, re.I)]
+
+
 def numbers(text: str) -> set[str]:
-    return {n.replace(",", "").rstrip(".") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+    return set(number_list(text))
+
+
+def quote_in_source(quote: str, text: str) -> bool:
+    """Verbatim match on whole tokens: a quote may not start or stop inside a word or a number."""
+    q = canon(quote)
+    return bool(q) and re.search(r"(?<![\w$-])" + re.escape(q) + r"(?![\w%]|[.,]\d)", canon(text)) is not None
+
+
+def is_subsequence(needle: list[str], hay: list[str]) -> bool:
+    it = iter(hay)
+    return all(n in it for n in needle)
 
 
 def content_words(text: str) -> set[str]:
@@ -92,14 +152,20 @@ def gather(manifest: list[dict], fetch: Callable[[str], str]) -> tuple[list[Sour
     sources, skipped = [], []
     for m in manifest:
         try:
+            published = date.fromisoformat(m["published"])
+        except (KeyError, TypeError, ValueError):
+            skipped.append({"id": m["id"], "reason": "missing or invalid published date"})
+            continue
+        try:
             text = to_text(fetch(m["url"]))
         except Exception as exc:
-            skipped.append({"id": m["id"], "reason": f"fetch failed: {type(exc).__name__}"})
+            detail = f": {exc}" if isinstance(exc, FetchRefused) else ""
+            skipped.append({"id": m["id"], "reason": f"fetch failed: {type(exc).__name__}{detail}"})
             continue
         if len(text.split()) < 20:
             skipped.append({"id": m["id"], "reason": "too little text (blocked page or empty transcript?)"})
             continue
-        sources.append(Source(m["id"], m["type"], m["title"], m["url"], date.fromisoformat(m["published"]), text))
+        sources.append(Source(m["id"], m["type"], m["title"], m["url"], published, text))
     return sources, skipped
 
 
@@ -124,18 +190,25 @@ def verify(claim: Claim, sources: dict[str, Source], today: date) -> list[str]:
     if src is None:
         return ["unknown_source"]
     reasons = []
+    words = content_words(claim.text)
+    if not words:
+        reasons.append("empty_claim")
     if len(claim.quote.split()) < MIN_QUOTE_WORDS:
         reasons.append("quote_too_short")
-    if canon(claim.quote) not in canon(src.text):
+    if not quote_in_source(claim.quote, src.text):
         reasons.append("quote_not_in_source")
-    missing = numbers(claim.text) - numbers(claim.quote)
+    said, quoted = number_list(claim.text), number_list(claim.quote)
+    missing = set(said) - set(quoted)
     if missing:
         reasons.append("number_not_in_quote: " + ", ".join(sorted(missing)))
-    words = content_words(claim.text)
+    elif not is_subsequence(said, quoted):
+        reasons.append("numbers_reordered")
     if words and len(words & content_words(claim.quote)) / len(words) < MIN_SUPPORT:
         reasons.append("claim_not_supported_by_quote")
     age = (today - src.published).days
-    if age > MAX_AGE_DAYS.get(src.type, MAX_AGE_DAYS["default"]):
+    if age < 0:
+        reasons.append("future_dated_source")
+    elif age > MAX_AGE_DAYS.get(src.type, MAX_AGE_DAYS["default"]):
         reasons.append(f"stale_source: {age} days old")
     return reasons
 
@@ -178,14 +251,40 @@ def render(result: dict) -> str:
     by_id = {s.id: s for s in result["sources"]}
     lines += [f"[{i}] {by_id[sid].title} ({by_id[sid].type}, {by_id[sid].published}) {by_id[sid].url}"
               for i, sid in enumerate(order, 1)]
+    silent = [s for s in result["sources"] if s.id not in order]
+    if silent:
+        lines += ["", "## Read, but no claim passed"] + [f"- {s.title} ({s.type}) {s.url}" for s in silent]
     if result["skipped"]:
         lines += ["", "## Not used"] + [f"- {s['id']}: {s['reason']}" for s in result["skipped"]]
     return "\n".join(lines)
 
 
-def fixture_fetch(folder: Path, manifest: list[dict]) -> Callable[[str], str]:
-    files = {m["url"]: folder / m["file"] for m in manifest}
-    return lambda url: files[url].read_text()
+class FetchRefused(Exception):
+    """A source we chose not to fetch; the message is shown in the brief's "Not used" list."""
+
+
+def http_get(url: str, user_agent: str | None, timeout: int = 20) -> str:
+    if not url.startswith(("https://", "http://")):
+        raise FetchRefused("not an http(s) url")
+    if "sec.gov" in url.split("/")[2] and not user_agent:
+        raise FetchRefused("sec.gov requires --user-agent with your own contact details")
+    req = urllib.request.Request(url, headers={"User-Agent": user_agent or "research-agent-reference-build"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read(2_000_000).decode(resp.headers.get_content_charset() or "utf-8", "replace")
+
+
+def make_fetch(folder: Path, manifest: list[dict], live: bool = False, user_agent: str | None = None,
+               get: Callable[[str, str | None], str] = http_get) -> Callable[[str], str]:
+    """Local `file` entries are read from disk. Entries without one are fetched only when live=True."""
+    files = {m["url"]: folder / m["file"] for m in manifest if m.get("file")}
+
+    def fetch(url: str) -> str:
+        if url in files:
+            return files[url].read_text()
+        if not live:
+            raise FetchRefused("no local file; pass --live to fetch the url")
+        return get(url, user_agent)
+    return fetch
 
 
 def demo_llm(sources: list[Source]) -> list[dict]:
@@ -210,8 +309,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("demo")
-    b = sub.add_parser("brief", help="build a brief from a manifest of local source files")
-    b.add_argument("manifest", help="JSON list of {id,type,title,url,published,file}")
+    b = sub.add_parser("brief", help="build a brief from a manifest of sources (local files, or urls with --live)")
+    b.add_argument("manifest", help="JSON list of {id,type,title,url,published[,file]}")
+    b.add_argument("--live", action="store_true", help="fetch manifest entries that have no local file")
+    b.add_argument("--user-agent", help="sent with live requests; SEC requires your own name and contact here")
     b.add_argument("--account", required=True)
     b.add_argument("--today", default=date.today().isoformat())
     args = parser.parse_args()
@@ -220,7 +321,7 @@ def main() -> None:
     else:
         folder, account, today = Path(args.manifest).parent, args.account, date.fromisoformat(args.today)
     manifest = json.loads((folder / "sources.json").read_text() if args.cmd == "demo" else Path(args.manifest).read_text())
-    fetch = fixture_fetch(folder, manifest)
+    fetch = make_fetch(folder, manifest, getattr(args, "live", False), getattr(args, "user_agent", None))
     print(render(research(account, manifest, fetch, today)))
     if args.cmd == "demo":
         print("\n--- same sources, claims written by a (simulated) LLM, then verified ---")

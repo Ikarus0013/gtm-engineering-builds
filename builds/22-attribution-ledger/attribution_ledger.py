@@ -13,7 +13,7 @@ import argparse
 import csv
 import sqlite3
 from collections import Counter, defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 MODELS = ("first_touch", "last_touch", "linear", "time_decay", "position")
@@ -33,6 +33,10 @@ class Ledger:
                 BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
             CREATE TRIGGER IF NOT EXISTS touches_no_delete BEFORE DELETE ON touches
                 BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
+            -- INSERT OR REPLACE deletes the old row without firing the delete trigger, so stop it here.
+            CREATE TRIGGER IF NOT EXISTS touches_no_replace BEFORE INSERT ON touches
+                WHEN EXISTS (SELECT 1 FROM touches WHERE event_id = NEW.event_id OR id = NEW.id)
+                BEGIN SELECT RAISE(IGNORE); END;
         """)
 
     def append(self, ts: str, channel: str, kind: str, anon_id: str = "", email: str = "",
@@ -40,12 +44,18 @@ class Ledger:
         """Returns False when `event_id` was already recorded (safe webhook retries)."""
         cur = self.db.execute(
             "INSERT OR IGNORE INTO touches (event_id, ts, anon_id, email, channel, campaign, kind) VALUES (?,?,?,?,?,?,?)",
-            (event_id, ts, anon_id or None, (email or "").strip().lower() or None, channel, campaign or None, kind))
+            (event_id, parse_ts(ts).isoformat(), anon_id or None, (email or "").strip().lower() or None, channel, campaign or None, kind))
         self.db.commit()
         return cur.rowcount == 1
 
     def touches(self) -> list[dict]:
         return [dict(r) for r in self.db.execute("SELECT * FROM touches ORDER BY ts, id")]
+
+
+def parse_ts(value: str) -> datetime:
+    """ISO timestamp -> naive UTC, so offset-aware and naive inputs can be compared."""
+    dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    return dt.astimezone(timezone.utc).replace(tzinfo=None) if dt.tzinfo else dt
 
 
 # --- identity stitching ------------------------------------------------------
@@ -84,8 +94,11 @@ def credit(path: list[dict], model: str, opp_at: datetime, half_life_days: float
     if model == "linear":
         return [1 / n] * n
     if model == "time_decay":
-        raw = [0.5 ** ((opp_at - datetime.fromisoformat(t["ts"])).total_seconds() / 86400 / half_life_days)
-               for t in path]
+        if half_life_days <= 0:
+            raise ValueError("half_life_days must be positive")
+        ages = [(opp_at - parse_ts(t["ts"])).total_seconds() / 86400 for t in path]
+        # Measure age from the newest touch: its weight is 1, so the sum can never underflow to zero.
+        raw = [0.5 ** min((a - min(ages)) / half_life_days, 1000) for a in ages]
         return [w / sum(raw) for w in raw]
     if model == "position":
         # W-shaped: first touch, the touch where the person became known, and the
@@ -106,9 +119,9 @@ def paths(touches: list[dict], accounts: dict, opps: list[dict], lookback_days: 
             by_account[accounts[t["id"]]].append(t)
     out = {}
     for o in opps:
-        end = datetime.fromisoformat(o["created_at"])
+        end = parse_ts(o["created_at"])
         start = end - timedelta(days=lookback_days)
-        out[o["id"]] = [t for t in by_account[o["account_id"]] if start <= datetime.fromisoformat(t["ts"]) <= end]
+        out[o["id"]] = [t for t in by_account[o["account_id"]] if start <= parse_ts(t["ts"]) <= end]
     return out
 
 
@@ -125,7 +138,7 @@ def report(touches: list[dict], contacts: dict, domains: dict, opps: list[dict],
         rows[channel]["cost"] = cost
     unattributed = []
     for o in opps:
-        path, at = opp_paths[o["id"]], datetime.fromisoformat(o["created_at"])
+        path, at = opp_paths[o["id"]], parse_ts(o["created_at"])
         if not path:
             unattributed.append(o["id"])
             continue
@@ -183,7 +196,7 @@ def run(folder: Path, lookback_days: int, half_life_days: float, show_opp: str |
         print(f"  {name:<15}{r['cost']:>9,.0f}{r['touches']:>9}{r['meetings']:>10}{_money(r['cost_per_meeting']):>10}"
               f"{r['linear_opps']:>7.2f}{_money(r['cost_per_opp']):>10}")
     opp = next(o for o in opps if o["id"] == (show_opp or opps[0]["id"]))
-    path, at = out["paths"][opp["id"]], datetime.fromisoformat(opp["created_at"])
+    path, at = out["paths"][opp["id"]], parse_ts(opp["created_at"])
     shares = {m: credit(path, m, at, half_life_days) for m in MODELS}
     print(f"\npath to {opp['id']} (${float(opp['amount']):,.0f}), credit share per model")
     print(f"  {'date':<12}{'channel':<15}{'kind':<18}" + "".join(f"{m.replace('_touch', ''):>11}" for m in MODELS))

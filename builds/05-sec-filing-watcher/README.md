@@ -56,7 +56,7 @@ flowchart TD
 1. One request per company returns its recent filings as parallel arrays (`form[i]`, `filingDate[i]`, `items[i]`). They are zipped into one dict per filing.
 2. A filing is new if its accession number is not in the `seen` table and it was filed inside the lookback window. The window keeps the first run from replaying years of history.
 3. For an 8-K, the `items` field is the signal. `5.02` is a director or officer change, `2.01` a completed acquisition, `2.05` a restructuring. Exhibit-only items such as `9.01` are ignored.
-4. The primary document is fetched and stripped to text. If that fetch fails, the item-code trigger is still emitted without excerpts.
+4. The primary document is fetched and stripped to text. If that fetch fails, the item-code trigger is still emitted without excerpts. The document is retried on the next runs (three attempts), and its quotes arrive as a `filing_excerpts` follow-up.
 5. The scanner splits text into sentences and returns the first sentence matching each theme. If one sentence matches two themes they are merged.
 6. For 5.02 the standard heading is removed first, because it contains both "Departure" and "Appointment" in every filing. Then verbs decide which one actually happened.
 

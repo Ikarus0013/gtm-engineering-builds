@@ -14,7 +14,7 @@ Turns anonymous page views into a ranked list of companies on your site, and tel
 
 ```bash
 python3 visitor_deanon.py demo
-python3 visitor_deanon.py run sample_data
+python3 visitor_deanon.py run sample_data --now 2026-11-30T18:00:00Z   # your own folder; --fresh-hours 24 by default
 python3 visitor_deanon.py run sample_data --live   # resolves through public RDAP; rate limited
 python3 -m unittest
 ```
@@ -49,7 +49,7 @@ flowchart TD
     D --> E[Roll up to company<br/>across IPs]
     E --> F[Score: distinct page weights<br/>+ multi-visitor bonus]
     F --> G[Match CRM account and owner]
-    G --> H{Score ≥ threshold,<br/>not customer support traffic,<br/>outside cooldown?}
+    G --> H{Score ≥ threshold,<br/>seen within the freshness window,<br/>not customer support traffic,<br/>outside cooldown?}
     H -- yes --> I[Alert the owner]
 ```
 
@@ -70,6 +70,7 @@ flowchart TD
 | Scoring | Distinct pages, not page views | A stuck tab refreshing `/pricing` should not page a rep | You want depth: add a small log-scaled bonus for time on site |
 | Negative weights | `/careers` subtracts | Job seekers come from real company networks and look like intent otherwise | You sell recruiting software: flip the sign |
 | Customers | Suppressed unless pricing was viewed | Docs traffic from customers belongs to support and CS | You run expansion plays: route to the CSM with a different threshold |
+| Freshness | Only companies seen in the last 24 hours alert (`fresh_hours`) | Re-processing an old log must not page a rep about last month's visit | You run a weekly digest: widen the window |
 | Cooldown | 24 hours per account, state passed in | Keeps the function pure and the alert channel quiet | You alert in a digest: drop the cooldown and send hourly |
 
 ## Free stack and data sources

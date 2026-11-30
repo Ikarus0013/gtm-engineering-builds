@@ -93,6 +93,16 @@ class DigestTest(unittest.TestCase):
         self.assertEqual(ana["at_risk_amount"], 100000)
         self.assertEqual([d["id"] for d in ana["deals"]], ["B", "C", "A"])  # riskiest first, then biggest
 
+    def test_deal_with_unknown_owner_is_reported_not_dropped(self):
+        out = digests([assess(opp(id="X", owner="zed"), TODAY, BASE)], self.TEAM)
+        self.assertEqual([d["id"] for d in out["unowned"]], ["X"])
+
+    def test_missing_close_date_amount_and_contacts_do_not_crash(self):
+        a = assess(opp(close_date=None, amount=None, contacts=None), TODAY, BASE)
+        self.assertEqual([f["code"] for f in a["findings"]], ["no_close_date", "single_threaded"])
+        self.assertEqual((a["amount"], a["close_date"]), (0.0, None))
+        self.assertEqual(digests([a], self.TEAM)["reps"]["ana"]["pipeline_in_quarter"], 0)
+
     def test_quota_already_hit_has_no_coverage_number(self):
         out = digests([], self.TEAM)
         self.assertIsNone(out["reps"]["ben"]["coverage"])

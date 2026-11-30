@@ -4,7 +4,7 @@ An append-only log of every marketing and sales touchpoint, stitched from anonym
 
 ## What you get
 
-- A SQLite **ledger** that rejects updates and deletes at the database level, with idempotent appends for webhook retries
+- A SQLite **ledger** that rejects updates and deletes at the database level (and ignores `INSERT OR REPLACE` on an existing row), with idempotent appends for webhook retries
 - **Identity stitching**: anonymous id → email → contact → account, with free-mail and shared-device guards
 - Five models computed together: first touch, last touch, linear, time decay, position-based (W-shaped)
 - **Meeting-sourced pipeline**: which channel booked the first meeting on each opportunity
@@ -102,6 +102,9 @@ flowchart TD
 - Match the cost period to the opportunity period, or cost per opportunity is meaningless.
 
 ## Failure modes
+
+- **Two opportunities, one meeting.** Credit is computed per opportunity from the account's touches in the lookback window. If an account has two open opportunities, the same meeting and the same touches earn full credit on both, so channel totals count that journey twice. This is deliberate: the build has no way to know which deal a touch belonged to. If your touches carry an opportunity or contact-role id, filter `paths()` by it.
+- **Timestamps.** Offset-aware and `Z` timestamps are converted to naive UTC on append. A naive timestamp is assumed to be UTC already.
 
 - **Dark social and word of mouth** never show up as touches. Add a "how did you hear about us" field and record it as its own channel.
 - **Touch inflation.** A channel that generates many low-value touches (retargeting impressions, email opens) soaks up linear and position credit. Record only meaningful kinds.

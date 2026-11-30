@@ -74,10 +74,14 @@ def _variants(tokens: list[str]) -> list[str]:
 
 def parse_name(full_name: str) -> dict:
     """Split a display name into first and last, each with alternate spellings."""
-    name = re.sub(r"\(.*?\)|\".*?\"|,.*$", " ", full_name)       # nicknames, ", PhD"
+    name = re.sub(r"\(.*?\)|\".*?\"", " ", full_name)            # nicknames
+    head, _, tail = name.partition(",")
+    tail_tokens = [t for t in re.split(r"[\s,]+", tail.lower()) if t.strip(".") and t.strip(".") not in HONORIFICS]
+    name = f"{' '.join(tail_tokens)} {head}" if tail_tokens else head   # "Berg, Zoë" -> "zoë berg"; ", PhD" dropped
     tokens = [t for t in re.split(r"\s+", name.lower().strip()) if t]
     tokens = [t for t in tokens if t.strip(".") not in HONORIFICS]
-    tokens = [t for t in tokens if len(t.strip(".")) > 1 or len(tokens) <= 2]  # middle initials
+    # Drop middle initials only: "J. R. Smith" keeps the leading initial as the first name.
+    tokens = [t for i, t in enumerate(tokens) if len(t.strip(".")) > 1 or i in (0, len(tokens) - 1)]
     if not tokens:
         return {"first": [], "last": []}
     first, rest = tokens[:1], tokens[1:]
@@ -158,7 +162,7 @@ def check_domain(domain: str, resolver: Callable[[str, str], list[str]]) -> dict
     except Exception as exc:                   # DNS trouble is "unknown", never "invalid"
         out["flags"].append(f"dns_error:{type(exc).__name__}")
         return out
-    hosts = [r.split()[-1].rstrip(".").lower() for r in records]
+    hosts = [(r.split() or [""])[-1].rstrip(".").lower() for r in records]
     out["mx"] = [h for h in hosts if h]
     if not records:
         out.update(accepts_mail=False, factor=0.05, flags=out["flags"] + ["no_mx"])
@@ -167,7 +171,7 @@ def check_domain(domain: str, resolver: Callable[[str, str], list[str]]) -> dict
     else:
         out.update(accepts_mail=True, factor=1.0)
         out["provider"] = next((name for name, suffixes in MX_PROVIDERS
-                                if any(h.endswith(s) for h in out["mx"] for s in suffixes)), "other")
+                                if any(h == s or h.endswith("." + s) for h in out["mx"] for s in suffixes)), "other")
         if out["provider"] in GATEWAYS:
             out["catch_all_risk"] = "high"
     return out

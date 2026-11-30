@@ -48,7 +48,7 @@ flowchart TD
 ```
 
 1. Fields already on the record count as filled with confidence 1.0.
-2. For the fields still missing, each untried provider gets a score: `cost_per_call / sum(hit_rate[field])`. Lowest goes next.
+2. For the fields still missing, each untried provider gets a score: `cost_per_call / sum(hit_rate[field])`. Lowest goes next. For vendors that bill only on a hit (`bill_on_miss=False`), the cost is first multiplied by the chance that anything comes back, so a $0.25 hit-only vendor is priced at $0.25 per hit, not $0.25 divided by its hit rate.
 3. Hit rates start at the provider's prior and are pulled toward observed reality with every billed call (the prior is worth 10 calls).
 4. Each returned value is scored `base_confidence × validator`. The validator checks syntax, flags role addresses, and marks emails on a different domain than the company.
 5. When a second provider returns the same value, confidences combine as noisy-OR: `1 - (1-a)(1-b)`. Two mediocre sources agreeing beat one good source.

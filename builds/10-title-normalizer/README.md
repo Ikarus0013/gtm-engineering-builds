@@ -52,7 +52,7 @@ flowchart TD
 ```
 
 1. **Clean.** Accents are folded, bracketed text is dropped, everything after ` at ` or ` @ ` is cut, `&`, `/` and `+` become `and`.
-2. **Expand.** Tokens like `svp`, `sr`, `cro`, `ae`, `revops` are replaced with their long form, so every later rule works on one vocabulary.
+2. **Expand.** Tokens like `svp`, `sr`, `cro`, `ae`, `revops` are replaced with their long form, so every later rule works on one vocabulary. `it` is expanded to "information technology" only when the raw title wrote `IT` in capitals or the title does not read like a sentence.
 3. **Translate.** A small phrase table turns `leiterin vertrieb` into `head of sales`. Translated titles lose 10% confidence.
 4. **Function.** Phrases are tried longest first, and each match masks its words. `sales engineer` is consumed before `sales` can match. Functions are returned in the order they appear, so the first one is the primary.
 5. **Seniority.** Known individual-contributor roles that contain rank words (`account manager`, `account executive`, `product owner`, `lead generation`) are masked first. Then an ordered rule list runs and the first hit wins: assistant traps, interns, founders, chief-of-staff, C-level, VP, director, head, manager, IC.

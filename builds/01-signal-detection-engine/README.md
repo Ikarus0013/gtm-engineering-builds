@@ -8,7 +8,8 @@ Turns a stream of buying signals from many vendors into one decaying intent scor
 - Two-layer dedupe: webhook retries (same vendor id) and the same real-world event reported by two vendors
 - A score per account built from signal weights, per-signal half-lives, diminishing returns on repeats, and a stacking bonus for distinct signal types
 - Threshold alerts with a per-account cooldown, each carrying the breakdown of why it fired
-- A SQLite event store you can re-score at any point in time
+- A SQLite event store you can re-score at any point in time (events after that moment are left out)
+- A webhook receiver (`serve`) built on `http.server`, with an optional shared-secret header
 
 ## Run it
 
@@ -16,6 +17,12 @@ Turns a stream of buying signals from many vendors into one decaying intent scor
 python3 signal_engine.py demo
 python3 signal_engine.py score sample_data/events.json --now 2026-12-15T00:00:00Z --threshold 40
 python3 -m unittest
+
+# live: receive webhooks on 127.0.0.1:8787 and print alerts as they fire
+SIGNAL_WEBHOOK_SECRET=change-me python3 signal_engine.py serve --db signals.db
+curl -X POST localhost:8787/hook -H "X-Webhook-Secret: change-me" \
+  -d '{"type":"funding","domain":"acme.example","ts":"2026-11-30T12:00:00Z","payload":{"round":"B"}}'
+# {"outcomes": ["stored"], "alerts": []}
 ```
 
 ```
@@ -81,7 +88,7 @@ flowchart TD
 
 ## Take it to production
 
-- Put `ingest()` behind one HTTP endpoint per vendor, verify the vendor's signature, return 200 fast and process on a queue.
+- `serve` is a single-threaded receiver bound to localhost. For real traffic, put it behind a reverse proxy with TLS, or call `handle_webhook()` from your own framework. Replace the shared-secret header with each vendor's signature scheme, return 200 fast and process on a queue.
 - Use a file-backed SQLite or Postgres. The two tables carry over unchanged.
 - Run `check_alerts()` on a schedule (every 15 minutes is plenty) and post to Slack with the account owner tagged.
 - Write the score and top reasons back to a CRM account field nightly so reps can sort by it.
@@ -92,6 +99,7 @@ flowchart TD
 - **Wrong account.** A signal attached to the wrong domain poisons the score. Resolve names to domains once, upstream, and reject events without a domain.
 - **Weights from a hunch.** The defaults are guesses. Backtest against closed-won and closed-lost accounts before trusting the ranking.
 - **Signal inflation.** Adding a new source shifts every score up and floods alerts. Re-tune the threshold whenever a source is added.
+- **Unknown payload shapes.** Dedupe across vendors needs an identity key (`person`, `round`, `tech`, ... and a few aliases). Without one, only identical payloads count as duplicates, so two vendors describing the same event differently are both stored. Map new vendors onto the identity keys.
 - **Late-arriving events.** A funding round reported 60 days late arrives pre-decayed, which is correct, but it can also slip past the dedupe bucket.
 - **Personal data.** Job-change events name people. Store the minimum in `payload` and honor deletion requests against it.
 

@@ -16,6 +16,7 @@ import csv
 import hashlib
 import hmac
 import json
+import os
 import re
 import sqlite3
 import time
@@ -37,6 +38,10 @@ SCOPES = ("all", "email", "call", "linkedin")
 KINDS = ("email", "domain", "account")
 FREE_MAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com",
              "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "gmx.de", "web.de"}
+# A short built-in list. Production should load the full Public Suffix List (publicsuffix.org).
+PUBLIC_SUFFIXES = {"co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp",
+                   "co.in", "co.za", "co.kr", "com.br", "com.mx", "com.ar", "com.sg", "com.cn", "com.tr", "com.hk",
+                   "github.io", "herokuapp.com", "vercel.app", "netlify.app", "pages.dev", "web.app"}
 DAY = 86400
 
 
@@ -71,7 +76,7 @@ def hint(kind: str, value: str, reason: str) -> str:
     norm = normalize(kind, value)
     if kind == "email":
         local, _, domain = norm.partition("@")
-        return f"{local[:1]}***@{domain}"
+        return f"{local[:1] if len(local) > 2 else ''}***@{domain}"   # never the whole local part
     return norm
 
 
@@ -97,26 +102,47 @@ class SuppressionList:
                         (self.now(), actor, action, kind, hash_, reason, detail))
 
     def add(self, kind: str, value: str, reason: str, actor: str, source: str = "",
-            scope: str | None = None, expires_days: float | None = None) -> str:
+            scope: str | None = None, expires_days: float | None = None, force: bool = False) -> str:
         if kind not in KINDS or reason not in REASONS:
             raise ValueError(f"unknown kind or reason: {kind}, {reason}")
-        default_scope, default_days, _ = REASONS[reason]
+        default_scope, default_days, removable = REASONS[reason]
         scope = scope or default_scope
         if scope not in SCOPES:
             raise ValueError(f"unknown scope: {scope}")
-        if kind == "domain" and normalize(kind, value) in FREE_MAIL:
-            raise ValueError(f"refusing to suppress the free-mail domain {normalize(kind, value)}: "
-                             "it would block every address there. Suppress the email instead")
+        if not removable and not force and (scope != default_scope or expires_days is not None):
+            raise PermissionError(f"'{reason}' entries are permanent and cover every channel; "
+                                  "narrowing the scope or adding an expiry needs force=True")
+        if kind == "domain":
+            domain = normalize(kind, value)
+            if domain in FREE_MAIL:
+                raise ValueError(f"refusing to suppress the free-mail domain {domain}: "
+                                 "it would block every address there. Suppress the email instead")
+            if "." not in domain or domain in PUBLIC_SUFFIXES:
+                raise ValueError(f"refusing to suppress {domain!r}: it is a public suffix, not one organisation")
         days = expires_days if expires_days is not None else default_days
         expires = self.now() + days * DAY if days else None
         h = digest(kind, value, self.pepper)
+        old = self.db.execute("SELECT scope, expires_at, created_at FROM entries WHERE kind=? AND hash=? AND reason=?",
+                              (kind, h, reason)).fetchone()
+        created = self.now()
+        if old and not force:      # re-adding may only widen an entry, never weaken it
+            scope = scope if scope == old[0] else "all"
+            expires = None if (expires is None or old[1] is None) else max(expires, old[1])
+            created = old[2]
+        erased = reason == "gdpr_erasure" or self.db.execute(
+            "SELECT 1 FROM entries WHERE kind=? AND hash=? AND reason='gdpr_erasure'", (kind, h)).fetchone()
         self.db.execute("INSERT OR REPLACE INTO entries VALUES (?,?,?,?,?,?,?,?)",
-                        (kind, h, reason, scope, source, self.now(), expires, hint(kind, value, reason)))
-        self._audit(actor, "add", kind, h, reason, f"scope={scope} expires_days={days} source={source}")
+                        (kind, h, reason, scope, source, created, expires, "" if erased else hint(kind, value, reason)))
+        if erased:                 # an erasure request also wipes the masked hint on every other entry
+            self.db.execute("UPDATE entries SET hint='' WHERE kind=? AND hash=?", (kind, h))
+        self._audit(actor, "add_forced" if force else "add", kind, h, reason,
+                    f"scope={scope} expires_days={days} source={source}")
         self.db.commit()
         return h
 
     def remove(self, kind: str, value: str, reason: str, actor: str, force: bool = False) -> bool:
+        if reason not in REASONS:
+            raise ValueError(f"unknown reason: {reason}")
         if not REASONS[reason][2] and not force:
             raise PermissionError(f"'{reason}' entries are permanent; removing one needs force=True and a named actor")
         h = digest(kind, value, self.pepper)
@@ -128,6 +154,9 @@ class SuppressionList:
 
     def check(self, contact: dict, channel: str = "email") -> list[dict]:
         """Every live entry that blocks this contact on this channel. Empty list = clear to contact."""
+        channel = str(channel).strip().lower()
+        if channel not in SCOPES[1:]:      # a typo here would silently skip channel-scoped entries
+            raise ValueError(f"unknown channel: {channel}; use one of {SCOPES[1:]}")
         keys = []
         domains = set()
         if contact.get("email"):
@@ -174,7 +203,8 @@ class SuppressionList:
         """Merge someone else's hashed export. Only matches if both sides use the same pepper."""
         added = 0
         for e in entries:
-            if e["kind"] not in KINDS or e["reason"] not in REASONS or not re.fullmatch(r"[0-9a-f]{64}", e["hash"]):
+            if e.get("kind") not in KINDS or e.get("reason") not in REASONS or e.get("scope", "all") not in SCOPES \
+                    or not re.fullmatch(r"[0-9a-f]{64}", str(e.get("hash", ""))):
                 continue
             added += self.db.execute("INSERT OR IGNORE INTO entries VALUES (?,?,?,?,?,?,?,?)", (
                 e["kind"], e["hash"], e["reason"], e.get("scope", "all"), source, self.now(),
@@ -253,10 +283,15 @@ def main() -> int:
         p = sub.add_parser(name)
         p.add_argument("--db", required=True)
         p.add_argument("--actor", default="cli")
+        p.add_argument("--pepper-env", default="SUPPRESSION_PEPPER",
+                       help="environment variable holding the hashing secret (default: SUPPRESSION_PEPPER)")
         if name == "add":
             p.add_argument("kind", choices=KINDS)
             p.add_argument("value")
             p.add_argument("reason", choices=sorted(REASONS))
+            p.add_argument("--scope", choices=SCOPES)
+            p.add_argument("--expires-days", type=float)
+            p.add_argument("--force", action="store_true", help="allow weakening a permanent entry; audited")
         if name == "check":
             p.add_argument("csv")
             p.add_argument("--channel", default="email", choices=SCOPES[1:])
@@ -264,9 +299,15 @@ def main() -> int:
     if args.cmd == "demo":
         demo()
         return 0
-    sup = SuppressionList(args.db)
+    sup = SuppressionList(args.db, pepper=os.environ.get(args.pepper_env, ""))
     if args.cmd == "add":
-        print("added", sup.add(args.kind, args.value, args.reason, args.actor, source="cli")[:12])
+        try:
+            h = sup.add(args.kind, args.value, args.reason, args.actor, source="cli", scope=args.scope,
+                        expires_days=args.expires_days, force=args.force)
+        except (PermissionError, ValueError) as exc:
+            print(f"refused: {exc}")
+            return 2
+        print("added", h[:12])
     elif args.cmd == "check":
         return 1 if print_check(sup, read_rows(args.csv), args.channel) else 0
     else:

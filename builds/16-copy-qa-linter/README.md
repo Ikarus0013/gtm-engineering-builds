@@ -56,7 +56,7 @@ flowchart LR
 
 1. **Tag checks run on the raw template**, against every contact row. For each merge tag: is it a known column, and for how many contacts is it empty? A tag with a fallback is fine; one without is an error that quotes the rendered result.
 2. **Brace checks.** After well-formed merge tags are removed, any `{{` or `}}` left is malformed. Remaining single braces must balance and each group must have at least two options.
-3. **Rendering.** The template is filled with the first contact and the first spintax variant.
+3. **Rendering.** The template is filled with the first contact, then every spintax variant is rendered (up to 50 per step; beyond that an info line says so). A finding that only some variants trigger says "in 1 of 4 variants".
 4. **Content checks run on the rendered text**, because length and reading level depend on what is actually sent. The footer counts toward compliance checks.
 5. **Report and exit code.** Issues are sorted by step and severity.
 
@@ -105,11 +105,13 @@ flowchart LR
 | A missing brace sends raw `{Hi\|Hello` | `spintax-unbalanced` |
 | A legitimate bracketed phrase or acronyms are flagged | Foreign-tag patterns only match placeholder-like words; caps check needs two or more words |
 | Address regex misses an unusual address format | Check fails closed (error). Adjust `ADDRESS_RE` for your address |
+| Ordinary copy ("15 minutes ... a better way") passes as an address | The pattern needs a number, capitalised street name words and a street type |
+| A clean first spintax option hides a bad second one | Content and compliance checks run on every variant |
 | One mistake produces a pile of follow-on errors | Brace checks stop after a malformed merge tag |
 
 ## Extend it
 
-- Render every spintax variant and lint each one, not only the first.
+- Render the content checks for every contact, not only the first, to catch length and fallback problems on unusual rows.
 - Add an optional LLM pass for claims that need evidence ("we increased pipeline 300%") and for tone.
 - Check that all linked domains resolve and return 200.
 - Verify `List-Unsubscribe` and `List-Unsubscribe-Post` headers in the sending configuration.

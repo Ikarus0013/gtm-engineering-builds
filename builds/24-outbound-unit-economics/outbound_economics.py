@@ -88,8 +88,9 @@ def sensitivity(a: dict, inputs: list[str], swing: float = 0.2) -> list[dict]:
     for path in inputs:
         section, key = path.split(".")
         value = a[section][key]
+        cap = 1.0 if section == "rates" else float("inf")  # a 90% show rate cannot swing to 108%
         low = model(with_value(a, path, value * (1 - swing)))["cac"]
-        high = model(with_value(a, path, value * (1 + swing)))["cac"]
+        high = model(with_value(a, path, min(value * (1 + swing), cap)))["cac"]
         rows.append({"input": path, "base_value": value, "cac_if_lower": low, "cac_if_higher": high,
                      "cac_range": abs(high - low), "cac_change_if_lower": low / base - 1,
                      "cac_change_if_higher": high / base - 1})

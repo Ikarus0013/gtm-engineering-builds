@@ -74,5 +74,32 @@ class ScoringTest(unittest.TestCase):
         self.assertFalse({d["domain"] for d in a} & {d["domain"] for d in b})
 
 
+class RegressionTest(unittest.TestCase):
+    def test_empty_history(self):
+        self.assertEqual(backtest([], CONFIG)["deals"], 0)
+        with self.assertRaises(ValueError) as ctx:
+            fit([], CONFIG)
+        self.assertIn("won and one lost", str(ctx.exception))
+
+    def test_set_tokens_are_stripped_and_accept_other_separators(self):
+        clean = attr_score(CONFIG["attributes"]["tech"], "salesforce|hubspot")
+        self.assertEqual(attr_score(CONFIG["attributes"]["tech"], "Salesforce | HubSpot"), clean)
+        self.assertEqual(attr_score(CONFIG["attributes"]["tech"], "salesforce, hubspot"), clean)
+        self.assertGreater(clean[0], 0)
+
+    def test_messy_employee_counts_land_in_a_band(self):
+        cfg = CONFIG["attributes"]["employees"]
+        self.assertEqual(bucket(cfg, "1,200"), bucket(cfg, "1200"))
+        self.assertNotEqual(bucket(cfg, "10.5"), "unknown")
+
+    def test_fit_rescales_tier_cutoffs_to_keep_tier_sizes(self):
+        deals = load_csv(DATA / "historical_deals.csv")
+        fitted = fit(deals, CONFIG)
+        self.assertNotEqual(fitted["tiers"], CONFIG["tiers"])
+        before, after = backtest(deals, CONFIG), backtest(deals, fitted)
+        for b, a in zip(before["tiers"], after["tiers"]):
+            self.assertLessEqual(abs(b["deals"] - a["deals"]), 0.05 * len(deals))
+
+
 if __name__ == "__main__":
     unittest.main()

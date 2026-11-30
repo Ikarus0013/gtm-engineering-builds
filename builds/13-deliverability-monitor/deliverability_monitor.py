@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
+import os
 import re
 import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.request import Request, urlopen
 
 METRICS = ("hard_bounce", "soft_bounce", "complaint", "reply", "unsubscribe")
 # metric -> (warn rate, pause rate, weight in the health score). None = never pauses.
@@ -31,13 +34,14 @@ MIN_SENDS = 50        # below this a rate is noise, not signal
 COOLDOWN_DAYS = 7     # paused entities stay silent this long
 PROBATION_DAYS = 7    # then run at half volume this long before full release
 PROBATION_FACTOR = 0.5
+BLOCK_PAUSE = 3       # this many policy/auth blocks in the window pause sending, whatever the volume
 
 DSN_CATEGORIES = [  # (status-code regex, category, kind, what to do)
     (r"5\.1\.(1|10)", "invalid_recipient", "hard", "suppress the address; fix list verification"),
     (r"5\.1\.2", "invalid_domain", "hard", "suppress the domain"),
     (r"5\.2\.1", "mailbox_disabled", "hard", "suppress the address"),
     (r"[45]\.2\.2", "mailbox_full", "soft", "retry later; suppress after 3 in a row"),
-    (r"5\.7\.(1|26|27|28)", "policy_or_auth_block", "block", "check SPF, DKIM, DMARC and reputation; pause"),
+    (r"5\.7\.\d+", "policy_or_auth_block", "block", "check SPF, DKIM, DMARC and reputation; pause"),
     (r"4\.7\.\d+", "rate_limited", "soft", "slow down; the receiver is deferring you"),
     (r"5\.4\.\d+", "routing_error", "hard", "check the recipient domain's MX"),
     (r"4\.\d+\.\d+", "transient", "soft", "retry later"),
@@ -48,7 +52,8 @@ BLOCK_WORDS = re.compile(r"\b(spam|blocked|blocklist|blacklist|reputation|unauth
 
 def classify_dsn(text: str) -> dict:
     """Map a bounce message to a category using its enhanced status code (RFC 3463)."""
-    match = re.search(r"\b([245]\.\d{1,3}\.\d{1,3})\b", text)
+    # Not part of a longer dotted number: "from 192.5.1.1" is an IP address, not status 5.1.1.
+    match = re.search(r"(?<![\d.])([245]\.\d{1,3}\.\d{1,3})(?!\.?\d)", text)
     code = match.group(1) if match else None
     if code:
         for pattern, category, kind, action in DSN_CATEGORIES:
@@ -80,6 +85,8 @@ class Monitor:
                 hard_bounce INTEGER, soft_bounce INTEGER, complaint INTEGER, reply INTEGER,
                 unsubscribe INTEGER, PRIMARY KEY (day, mailbox));
             CREATE TABLE IF NOT EXISTS status (entity TEXT PRIMARY KEY, state TEXT, since TEXT, reasons TEXT);
+            CREATE TABLE IF NOT EXISTS bounce_log (day TEXT, mailbox TEXT, domain TEXT, code TEXT,
+                category TEXT, kind TEXT);
         """)
 
     def ingest(self, rows) -> None:
@@ -88,6 +95,22 @@ class Monitor:
                 r["date"], r["mailbox"], r["mailbox"].split("@")[1], int(r["sent"]),
                 *(int(r.get(m) or 0) for m in METRICS)))
         self.db.commit()
+
+    def ingest_bounces(self, rows) -> dict:
+        """Classify raw bounce messages ({date, mailbox, text}) and log them. Policy and auth blocks
+        feed the pause decision directly; the counts in `daily` are left alone to avoid double counting."""
+        seen: dict[str, int] = {}
+        for r in rows:
+            c = classify_dsn(r["text"])
+            self.db.execute("INSERT INTO bounce_log VALUES (?,?,?,?,?,?)", (
+                r["date"], r["mailbox"], r["mailbox"].split("@")[1], c["code"], c["category"], c["kind"]))
+            seen[c["category"]] = seen.get(c["category"], 0) + 1
+        self.db.commit()
+        return seen
+
+    def blocks(self, kind: str, entity: str, start: date, end: date) -> int:
+        return self.db.execute(f"SELECT COUNT(*) FROM bounce_log WHERE {kind}=? AND kind='block' AND day BETWEEN ? AND ?",
+                               (entity, start.isoformat(), end.isoformat())).fetchone()[0]
 
     def window(self, kind: str, entity: str, start: date, end: date) -> dict:
         """Totals and rates for a mailbox or domain between two dates, inclusive."""
@@ -113,7 +136,7 @@ class Monitor:
             start = max(start, since)
         w = self.window(kind, entity, start, today)
         rates, sent = w["rates"], w["totals"]["sent"]
-        warns, pauses = [], []
+        warns, pauses, relapse = [], [], []   # relapse: warns on metrics that are able to pause
         if sent >= MIN_SENDS:
             for metric, (warn, pause, _) in THRESHOLDS.items():
                 label = f"{metric} {rates[metric]:.2%} over {sent} sends"
@@ -121,6 +144,14 @@ class Monitor:
                     pauses.append(f"{label} (pause at {pause:.1%})")
                 elif rates[metric] >= warn:
                     warns.append(f"{label} (warn at {warn:.1%})")
+                    if pause is not None:   # an unsubscribe spike never pauses, on probation either
+                        relapse.append(warns[-1])
+        blocked = self.blocks(kind, entity, start, today)
+        if blocked:   # a count rule: receivers refusing mail on policy matters at any volume
+            label = f"{blocked} policy/auth block bounce(s) in window"
+            (pauses if blocked >= BLOCK_PAUSE else warns).append(f"{label} (pause at {BLOCK_PAUSE})")
+            if blocked < BLOCK_PAUSE:
+                relapse.append(warns[-1])
 
         if state == "paused":
             if (today - since).days >= COOLDOWN_DAYS:
@@ -130,14 +161,14 @@ class Monitor:
                 left = COOLDOWN_DAYS - (today - since).days
                 reasons = [f"paused since {since}; {left} cooldown days left"]
         elif state == "probation":
-            if pauses or warns:  # stricter on probation: a warn is enough to stop again
-                state, reasons = "paused", ["relapsed on probation: " + (pauses + warns)[0]]
+            if pauses or relapse:  # stricter on probation: a warn on a pausable metric stops it again
+                state, reasons = "paused", ["relapsed on probation: " + (pauses + relapse)[0]]
                 self._set(entity, state, today, reasons)
             elif (today - since).days >= PROBATION_DAYS and sent >= MIN_SENDS:
                 state, reasons = "active", ["clean probation; back to full volume"]
                 self._set(entity, state, today, reasons)
             else:
-                reasons = [f"on probation since {since}"]
+                reasons = [f"on probation since {since}"] + warns
         elif pauses:
             state, reasons = "paused", pauses + warns
             self._set(entity, state, today, reasons)
@@ -185,6 +216,22 @@ def load_csv(path: str) -> list[dict]:
         return list(csv.DictReader(fh))
 
 
+def alert_payload(decisions: list[dict], today: date) -> dict | None:
+    """Slack-shaped message for everything at warn or pause level. None when all is well."""
+    lines = [f"{'PAUSED' if d['level'] == 'pause' else 'warn'} {d['entity']}: {'; '.join(d['reasons'])}"
+             for d in decisions if d["level"] != "ok"]
+    if not lines:
+        return None
+    return {"text": f"Deliverability {today}: {len(lines)} alert(s)\n" + "\n".join(lines)}
+
+
+def slack_webhook_poster(url: str, send=urlopen):
+    if not url.startswith("https://"):
+        raise ValueError("Slack webhook URL must be https")
+    return lambda payload: send(Request(url, data=json.dumps(payload).encode(),
+                                        headers={"Content-Type": "application/json"}), timeout=10)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -192,15 +239,27 @@ def main() -> int:
     c = sub.add_parser("check")
     c.add_argument("csv")
     c.add_argument("--today", required=True, help="YYYY-MM-DD; passed in so runs are reproducible")
+    c.add_argument("--bounces", help="CSV of raw bounce messages: date,mailbox,text")
+    c.add_argument("--slack", action="store_true", help="post alerts to the webhook in $SLACK_WEBHOOK_URL")
     args = parser.parse_args()
     data = Path(__file__).parent / "sample_data"
     monitor = Monitor()
     if args.cmd == "check":
+        today = date.fromisoformat(args.today)
         monitor.ingest(load_csv(args.csv))
-        decisions = monitor.evaluate(date.fromisoformat(args.today))
-        print(dashboard(decisions, date.fromisoformat(args.today)))
+        if args.bounces:
+            monitor.ingest_bounces(load_csv(args.bounces))
+        decisions = monitor.evaluate(today)
+        print(dashboard(decisions, today))
+        payload = alert_payload(decisions, today)
+        if args.slack and payload:   # explicit opt-in; the URL never lives in a file
+            url = os.environ.get("SLACK_WEBHOOK_URL")
+            if not url:
+                raise SystemExit("--slack needs the SLACK_WEBHOOK_URL environment variable")
+            slack_webhook_poster(url)(payload)
         return 1 if any(d["level"] == "pause" for d in decisions) else 0
     monitor.ingest(load_csv(str(data / "daily_stats.csv")))
+    print("bounce log:", monitor.ingest_bounces(load_csv(str(data / "bounce_log.csv"))), end="\n\n")
     for day in ("2026-11-13", "2026-11-20"):
         print(dashboard(monitor.evaluate(date.fromisoformat(day)), date.fromisoformat(day)), end="\n\n")
     print("bounce classification:")

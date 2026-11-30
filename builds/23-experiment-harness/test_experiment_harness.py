@@ -3,6 +3,7 @@ import unittest
 from collections import Counter
 from datetime import date
 
+import experiment_harness
 from experiment_harness import (assign, chi2_sf, holm, inv_phi, phi, readout, sample_size, srm_check,
                                 two_proportion_test)
 
@@ -124,6 +125,28 @@ class ReadoutTest(unittest.TestCase):
     def test_min_per_arm_defaults_to_the_sample_size_plan(self):
         exp = experiment(min_per_arm=None, baseline=0.08, mde_relative=0.40)
         self.assertEqual(readout(exp, simulate(exp, self.RATES), self.DAY_15)["needed_per_arm"], sample_size(0.08, 0.40))
+
+
+class EdgeCaseTest(unittest.TestCase):
+    TODAY = date(2026, 4, 30)
+
+    def test_control_with_zero_conversions_renders(self):
+        exp = experiment()
+        r = readout(exp, {u: False for u in UNITS[:4000]}, self.TODAY)
+        self.assertIsNone(r["tests"]["B"]["relative_lift"])
+        self.assertIn("n/a relative", experiment_harness.render(r, "A"))
+
+    def test_empty_and_tiny_outcomes_do_not_crash(self):
+        r = readout(experiment(), {}, self.TODAY)
+        self.assertEqual(r["tests"]["B"]["verdict"], "keep running")
+        self.assertEqual(r["tests"]["B"]["p_value"], 1.0)
+        experiment_harness.render(r, "A")
+        readout(experiment(), {"acct-1": True}, self.TODAY)
+
+    def test_sample_size_rejects_impossible_inputs(self):
+        for baseline, lift in ((0.08, 0), (0, 0.2), (0.6, 1.0)):
+            with self.assertRaises(ValueError):
+                sample_size(baseline, lift)
 
 
 if __name__ == "__main__":

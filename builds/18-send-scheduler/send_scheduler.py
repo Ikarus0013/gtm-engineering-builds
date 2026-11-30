@@ -3,7 +3,7 @@
 Turn a queue of pending emails into a concrete send plan: which mailbox sends
 which message at which second. Respects per-mailbox daily caps (with a warmup
 ramp), per-recipient-domain throttles, the recipient's local business hours,
-weekends and holidays, and human-looking spacing. Whatever does not fit is
+weekends and holidays, and spacing that avoids bursts. Whatever does not fit is
 carried over with a reason instead of being silently dropped.
 
     python3 send_scheduler.py demo
@@ -99,7 +99,12 @@ def schedule(sends: list[Send], mailboxes: list[Mailbox], start: datetime,
         if s.mailbox and s.mailbox not in by_addr:
             plan.carry.append({"id": s.id, "to": s.to, "reason": "unknown mailbox"})
             continue
-        tz, domain = ZoneInfo(s.tz), s.to.rsplit("@", 1)[-1].lower()
+        try:
+            tz = ZoneInfo(s.tz)
+        except (KeyError, ValueError, OSError):  # one bad row must not sink the whole plan
+            plan.carry.append({"id": s.id, "to": s.to, "reason": f"unknown timezone {s.tz!r}"})
+            continue
+        domain = s.to.rsplit("@", 1)[-1].lower()
         gap = cfg.min_gap_s + rng.randint(0, cfg.jitter_s)
         lead_in = rng.randint(0, cfg.spread_s)  # so the whole queue does not fire at 09:00:00
         reason, placed = "no business day in horizon", None
@@ -186,6 +191,12 @@ def run(queue: str, mailboxes_path: str, start: datetime, cfg: Config) -> None:
         print(f"  carry {c['id']:<5} {c['to']:<28} {c['reason']}")
 
 
+def parse_start(value: str) -> datetime:
+    """A time with an offset is converted to UTC; a bare time is taken as UTC."""
+    dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -193,7 +204,7 @@ def main() -> None:
     p = sub.add_parser("plan")
     p.add_argument("queue_csv")
     p.add_argument("mailboxes_json")
-    p.add_argument("--start", required=True, help="ISO time in UTC, e.g. 2026-03-02T07:00:00")
+    p.add_argument("--start", required=True, help="ISO time, UTC unless it carries an offset, e.g. 2026-03-02T07:00:00")
     p.add_argument("--horizon-days", type=int, default=5)
     p.add_argument("--per-domain-daily", type=int, default=3)
     args = parser.parse_args()
@@ -205,7 +216,7 @@ def main() -> None:
         run(str(data / "queue.csv"), str(data / "mailboxes.json"),
             datetime(2026, 3, 2, 7, 0, tzinfo=UTC), cfg)
     else:
-        start = datetime.fromisoformat(args.start).replace(tzinfo=UTC)
+        start = parse_start(args.start)
         run(args.queue_csv, args.mailboxes_json, start,
             Config(horizon_days=args.horizon_days, per_domain_daily=args.per_domain_daily))
 
