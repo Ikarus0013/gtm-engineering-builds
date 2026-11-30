@@ -1,0 +1,5 @@
+ts,anon_id,email,channel,campaign,kind
+2026-10-14T15:00:00,v-881,,paid_search,routing-keywords,ad_click
+2026-10-20T10:00:00,v-881,yara.benson@wonka.example,webinar,routing-101,registration
+2026-11-05T11:00:00,,ada.quill@acme.example,events,revops-summit,badge_scan
+2026-11-12T16:00:00,v-102,,organic,blog,page_view

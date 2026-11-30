@@ -1,0 +1,5 @@
+[
+  {"address": "maya@getrelay.example", "daily_cap": 5},
+  {"address": "maya@tryrelay.example", "daily_cap": 5},
+  {"address": "maya@relay-mail.example", "daily_cap": 5, "warmup_started": "2026-11-29", "ramp_start": 1, "ramp_step": 1}
+]

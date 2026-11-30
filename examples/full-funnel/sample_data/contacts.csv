@@ -1,0 +1,33 @@
+id,full_name,title,domain,phone,linkedin_url,tz
+C01,Ada Quill,VP Revenue Operations,acme.example,+1 415 555 0101,https://www.linkedin.com/in/ada-quill,America/New_York
+C02,Bram Oduya,Sales Development Representative,acme.example,,https://www.linkedin.com/in/bram-oduya,America/New_York
+C03,Cleo Varga,Director of Sales Operations,acme.example,+1 415 555 0103,,America/Los_Angeles
+C04,Dax Moreno,Chief Revenue Officer,northwind.example,+1 212 555 0104,https://www.linkedin.com/in/dax-moreno,America/New_York
+C05,Esme Larkin,RevOps Manager,northwind.example,,https://www.linkedin.com/in/esme-larkin,America/New_York
+C06,Finn Okafor,Software Engineer,northwind.example,,,America/New_York
+C07,Greta Ilves,Head of Sales Development,globex.example,+44 20 7946 0107,https://www.linkedin.com/in/greta-ilves,Europe/London
+C08,Hugo Santos,VP Marketing,globex.example,,https://www.linkedin.com/in/hugo-santos,Europe/London
+C09,Ines Novak,Chief Financial Officer,globex.example,,,Europe/London
+C10,Jude Akande,Director of Revenue Operations,tyrell.example,+49 30 5550 0110,https://www.linkedin.com/in/jude-akande,Europe/Berlin
+C11,Kai Lindqvist,VP Sales,tyrell.example,+49 30 5550 0111,,Europe/Berlin
+C12,Lena Farrow,Account Executive,tyrell.example,,https://www.linkedin.com/in/lena-farrow,Europe/Berlin
+C13,Milo Brandt,Head of Growth,cyberdyne.example,+1 646 555 0113,https://www.linkedin.com/in/milo-brandt,America/New_York
+C14,Nora Whitlock,Sales Operations Manager,cyberdyne.example,,https://www.linkedin.com/in/nora-whitlock,America/New_York
+C15,Otto Reyes,VP Revenue Operations,cyberdyne.example,+1 646 555 0115,,America/Chicago
+C16,Pia Sorensen,Chief Revenue Officer,oscorp.example,+1 312 555 0116,https://www.linkedin.com/in/pia-sorensen,America/Chicago
+C17,Quinn Adler,Director of Marketing Operations,oscorp.example,,https://www.linkedin.com/in/quinn-adler,America/Chicago
+C18,Rhea Malik,Office Manager,oscorp.example,,,America/Chicago
+C19,Sami Haddad,VP Sales,nakatomi.example,+1 213 555 0119,https://www.linkedin.com/in/sami-haddad,America/Los_Angeles
+C20,Tess Calloway,Revenue Operations Lead,nakatomi.example,,https://www.linkedin.com/in/tess-calloway,America/Los_Angeles
+C21,Uma Petrov,Head of Sales,wayne.example,+1 617 555 0121,https://www.linkedin.com/in/uma-petrov,America/New_York
+C22,Vik Raman,Marketing Manager,wayne.example,,,America/New_York
+C23,Wren Castillo,Director of Sales,gringotts.example,+44 20 7946 0123,https://www.linkedin.com/in/wren-castillo,Europe/London
+C24,Xavi Montes,RevOps Manager,gringotts.example,,https://www.linkedin.com/in/xavi-montes,Europe/London
+C25,Yara Benson,VP Sales,wonka.example,+1 503 555 0125,https://www.linkedin.com/in/yara-benson,America/Los_Angeles
+C26,Zane Hollis,Founder,wonka.example,,https://www.linkedin.com/in/zane-hollis,America/Los_Angeles
+C27,Abel Thorne,Head of Revenue Operations,kramerica.example,+1 718 555 0127,https://www.linkedin.com/in/abel-thorne,America/New_York
+C28,Bea Lindholm,Sales Development Manager,kramerica.example,,,America/New_York
+C29,Cade Ferris,VP Sales,vandelay.example,+1 305 555 0129,https://www.linkedin.com/in/cade-ferris,America/New_York
+C30,Dina Roswell,Director of Sales Operations,soylent.example,,https://www.linkedin.com/in/dina-roswell,Europe/Berlin
+C31,Eli Navarro,VP Marketing,umbrella.example,,https://www.linkedin.com/in/eli-navarro,America/New_York
+C32,Faye Okonkwo,Head of Sales,piedpiper.example,+1 650 555 0132,,America/Los_Angeles

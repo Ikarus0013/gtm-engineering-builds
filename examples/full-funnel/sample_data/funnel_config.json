@@ -1,0 +1,12 @@
+{
+  "signal_alert_threshold": 30,
+  "work_tiers": ["A", "B"],
+  "target_personas": ["economic_buyer", "champion"],
+  "min_title_confidence": 0.6,
+  "enrichment_budget_per_contact": 0.10,
+  "min_email_confidence": 0.7,
+  "outbound_reps": {"na": "rae", "emea": "sol"},
+  "campaign": "lead-routing-intro",
+  "outbound_fixed_cost": 400,
+  "lookback_days": 90
+}

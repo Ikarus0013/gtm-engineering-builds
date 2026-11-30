@@ -1,0 +1,29 @@
+company,domain,industry,employees,region,tech,funding_stage,hiring_sales,contacts_found
+Initech,initech.example,saas,900,na,salesforce|outreach|gong,series_b,true,3
+Dunder Cloud,dunder.example,saas,1400,na,salesforce|gong|marketo,series_c_plus,true,3
+Monarch Pay,monarch.example,fintech,320,emea,hubspot|gong,series_a,false,2
+Acme Robotics,acme.example,saas,1100,na,salesforce|outreach|marketo,series_b,true,3
+Northwind,northwind.example,saas,2100,na,salesforce|gong,series_c_plus,true,3
+Globex,globex.example,fintech,420,emea,hubspot|gong|outreach,series_b,true,3
+Umbrella Health,umbrella.example,healthcare,800,na,salesforce,series_b,true,2
+Wayne Logistics,wayne.example,ecommerce,650,na,salesforce|marketo,series_a,false,3
+Soylent Foods,soylent.example,ecommerce,180,emea,hubspot,seed,false,2
+Wonka Labs,wonka.example,saas,40,na,hubspot|outreach,seed,true,3
+Tyrell Systems,tyrell.example,saas,1600,emea,salesforce|gong|marketo,series_b,true,3
+Cyberdyne,cyberdyne.example,saas,2600,na,salesforce|outreach|gong,series_c_plus,true,3
+Hooli,hooli.example,saas,2900,na,salesforce|gong,series_c_plus,true,3
+Stark Devices,www.stark.example,saas,700,na,salesforce|marketo,series_b,false,2
+Aperture,aperture.example,fintech,540,emea,salesforce|outreach,series_b,true,2
+Pied Piper,piedpiper.example,saas,45,na,hubspot,seed,true,2
+Vandelay,vandelay.example,ecommerce,260,na,hubspot|marketo,series_a,false,2
+Oscorp,oscorp.example,fintech,1250,na,salesforce|outreach|gong,series_b,true,3
+Massive Dynamic,massive.example,saas,5200,na,salesforce|gong,series_c_plus,true,3
+Bluth Homes,bluth.example,manufacturing,300,na,,bootstrapped,false,1
+Sterling Media,sterling.example,saas,12,emea,hubspot,seed,false,1
+Zorg Industries,zorg.example,saas,480,apac,salesforce,series_a,true,2
+Gringotts,gringotts.example,fintech,880,emea,salesforce|marketo,series_b,false,2
+Prestige Worldwide,prestige.example,ecommerce,95,emea,,bootstrapped,false,1
+Nakatomi,nakatomi.example,fintech,1900,na,salesforce|gong|outreach,series_c_plus,true,3
+Acme Robotics Inc,https://www.acme.example/about,saas,1100,na,salesforce,series_b,true,3
+Ghost Startup,,saas,60,na,hubspot,seed,true,0
+Kramerica,kramerica.example,saas,150,na,hubspot|outreach,series_a,true,2

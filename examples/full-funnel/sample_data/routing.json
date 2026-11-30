@@ -1,0 +1,23 @@
+{
+  "sla_minutes": 15,
+  "max_reassignments": 1,
+  "fallback_owner": "mia",
+  "business_hours": {"start": 9, "end": 18, "weekdays": [0, 1, 2, 3, 4], "utc_offset": 0},
+  "disqualify": [
+    {"name": "competitor domain", "when": [{"field": "email_domain", "op": "in", "value": ["hooli.example"]}]}
+  ],
+  "account_owners": {},
+  "rules": [
+    {"name": "EMEA", "pool": "emea", "when": [{"field": "region", "op": "eq", "value": "emea"}]},
+    {"name": "Americas enterprise", "pool": "amer_enterprise",
+     "when": [{"field": "region", "op": "eq", "value": "na"}, {"field": "employees", "op": "gte", "value": 1000}]},
+    {"name": "everything else", "pool": "amer", "when": []}
+  ],
+  "pools": {"emea": ["cal", "dee"], "amer_enterprise": ["ana", "ben"], "amer": ["eli", "fay"]},
+  "reps": {
+    "ana": {"weight": 1, "manager": "mia"}, "ben": {"weight": 1, "manager": "mia"},
+    "cal": {"weight": 1, "manager": "mia"}, "dee": {"weight": 1, "manager": "mia"},
+    "eli": {"weight": 1, "manager": "mia"}, "fay": {"weight": 1, "manager": "mia"},
+    "mia": {"weight": 1}
+  }
+}

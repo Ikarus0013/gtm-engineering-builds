@@ -1,0 +1,23 @@
+{
+  "icp": {
+    "industries": ["saas", "fintech", "ecommerce"],
+    "employees_min": 20,
+    "employees_max": 3000,
+    "regions": ["na", "emea"]
+  },
+  "lookalike": {
+    "best_customers": 4,
+    "top_k": 2,
+    "weights": {"industry": 0.35, "size": 0.25, "tech": 0.30, "region": 0.10},
+    "tier_1": 60,
+    "tier_2": 50
+  },
+  "coverage": {
+    "personas_per_account": 3,
+    "reps": 2,
+    "accounts_per_rep_per_month": 8,
+    "daily_sends": 20,
+    "steps_per_contact": 4,
+    "send_days_per_month": 21
+  }
+}

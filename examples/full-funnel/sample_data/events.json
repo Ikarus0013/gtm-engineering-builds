@@ -1,0 +1,13 @@
+[
+  {"id": "fn-1", "type": "funding", "account_domain": "acme.example", "occurred_at": "2026-11-20T09:00:00Z", "source": "funding_feed", "payload": {"round": "Series C", "amount_usd": 60000000}},
+  {"id": "nw-9", "event": "funding", "domain": "https://www.acme.example/", "timestamp": "2026-11-21T14:30:00Z", "source": "news_scraper", "data": {"round": "series c"}},
+  {"id": "hs-1", "type": "hiring_spike", "account_domain": "acme.example", "occurred_at": "2026-11-26T08:00:00Z", "source": "job_boards", "payload": {"function": "sales", "new_reqs": 6}},
+  {"id": "jc-1", "type": "job_change", "account_domain": "acme.example", "occurred_at": "2026-11-24T08:00:00Z", "source": "people_feed", "payload": {"person": "Ada Quill", "new_title": "VP Revenue Operations"}},
+  {"id": "pv-1", "type": "pricing_page_visit", "account_domain": "wonka.example", "occurred_at": "2026-11-29T16:00:00Z", "source": "web", "payload": {"visitor": "v-881"}},
+  {"id": "hs-2", "type": "hiring_spike", "account_domain": "wonka.example", "occurred_at": "2026-11-27T08:00:00Z", "source": "job_boards", "payload": {"function": "sales", "new_reqs": 4}},
+  {"id": "ti-1", "type": "tech_install", "account_domain": "wonka.example", "occurred_at": "2026-11-25T08:00:00Z", "source": "tech_diff", "payload": {"tech": "salesforce"}},
+  {"id": "jc-2", "type": "job_change", "account_domain": "tyrell.example", "occurred_at": "2026-11-18T08:00:00Z", "source": "people_feed", "payload": {"person": "Jude Akande", "new_title": "Director of Revenue Operations"}},
+  {"id": "hs-3", "type": "hiring_spike", "account_domain": "oscorp.example", "occurred_at": "2026-11-28T08:00:00Z", "source": "job_boards", "payload": {"function": "revops", "new_reqs": 3}},
+  {"id": "pv-2", "type": "pricing_page_visit", "account_domain": "kramerica.example", "occurred_at": "2026-11-12T16:00:00Z", "source": "web", "payload": {"visitor": "v-102"}},
+  {"id": "xx-1", "type": "podcast_mention", "account_domain": "globex.example", "occurred_at": "2026-11-28T08:00:00Z", "source": "misc", "payload": {}}
+]

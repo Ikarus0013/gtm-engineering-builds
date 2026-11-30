@@ -13,7 +13,19 @@ cd builds/06-waterfall-enrichment-router
 python3 waterfall_router.py demo
 ```
 
-`make test` runs every test suite. `make demo` runs every demo.
+`make test` runs every test suite (410 tests). `make demo` runs every demo.
+
+## See it work as one system
+
+[examples/full-funnel](examples/full-funnel) chains thirteen of the builds on one dataset: 28 companies go in, and target accounts, scored tiers, enriched contacts, a linted sequence, a send schedule, classified replies, routed leads and attributed pipeline come out. Its README also lists every place the builds did not fit together cleanly, which is the honest map of what an integration layer has to do.
+
+```bash
+cd examples/full-funnel && python3 full_funnel.py demo
+```
+
+## Use it with an AI agent
+
+The repo ships a [Claude Code skill](.claude/skills/gtm-builds/SKILL.md). Open the repo in Claude Code and ask for things like "audit the email authentication on mydomain.com" or "lint this sequence", and the agent picks the right build and runs it on your data.
 
 ## How to use this repo
 

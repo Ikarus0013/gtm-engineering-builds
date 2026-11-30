@@ -1,0 +1,34 @@
+{
+  "infrastructure": {
+    "mailboxes": 30,
+    "mailboxes_per_domain": 3,
+    "sends_per_mailbox_per_day": 25,
+    "send_days_per_month": 21,
+    "emails_per_lead": 4,
+    "warmup_weeks": 3,
+    "tam_contacts": 40000
+  },
+  "costs": {
+    "domain_per_year": 12,
+    "mailbox_per_month": 4,
+    "sending_tool_per_month": 150,
+    "other_tools_per_month": 200,
+    "data_per_lead": 0.12,
+    "hourly_rate": 60,
+    "ops_hours_per_month": 30,
+    "minutes_per_positive_reply": 20,
+    "hours_per_meeting": 1.5
+  },
+  "rates": {
+    "reply": 0.03,
+    "positive_share": 0.35,
+    "positive_to_meeting": 0.55,
+    "show": 0.8,
+    "meeting_to_opp": 0.45,
+    "opp_to_win": 0.22
+  },
+  "deal": {
+    "acv": 18000,
+    "gross_margin": 0.8
+  }
+}
