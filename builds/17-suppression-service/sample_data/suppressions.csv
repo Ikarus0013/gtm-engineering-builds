@@ -1,0 +1,10 @@
+kind,value,reason,source,scope,expires_days
+email,quinn.adler@pied.example,unsubscribed,reply-classifier,,
+email,sami.kato@bluth.example,gdpr_erasure,privacy-inbox,,
+email,zed.park@oldco.example,bounced,deliverability-monitor,,
+email,rhea.malik@gmail.com,complaint,postmaster-feedback,,
+email,milo.reyes@oscorp.example,not_now,reply-classifier,,
+domain,initech.example,customer,crm-sync,,
+domain,rivalroute.example,competitor,manual,,
+account,ACC-0042,legal_dnc,legal,,
+email,nora.pike@aperture.example,manual,rep-request,call,

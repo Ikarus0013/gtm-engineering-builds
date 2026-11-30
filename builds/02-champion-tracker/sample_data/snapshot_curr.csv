@@ -1,0 +1,9 @@
+contact_id,full_name,company,domain,title,company_employees,company_industry,as_of
+c1,Ada Quill,Tyrell,tyrell.example,VP Revenue Operations,800,software,2026-11-30
+c2,Bram Oduya,Cyberdyne,cyberdyne.example,VP Growth,1500,fintech,2026-11-30
+c3,Cleo Varga,Wonka,wonka.example,Director of Sales Development,350,ecommerce,2026-11-30
+c4,Dax Moreno,Initech,initech.example,Director of Revenue Operations,150,software,2026-11-30
+c5,Esme Larkin,,,,,,2026-11-30
+c6,Finn Okafor,Hooli,hooli.example,Sales Manager,1200,software,2026-11-30
+c7,Greta Ilves,Oceanic Air,oceanic.example,Growth Lead,40000,airline,2026-11-30
+c8,Hugo Santos,Massive Dynamic,massive.example,Head of Marketing Operations,600,software,2026-11-30

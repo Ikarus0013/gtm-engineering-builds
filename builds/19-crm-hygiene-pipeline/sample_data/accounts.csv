@@ -1,0 +1,13 @@
+id,name,domain,industry,employees,owner,created_at,updated_at
+A001,Acme Robotics Inc.,acme.example,Robotics,,ben,2023-02-10,2024-01-15
+A002,ACME Robotics,https://www.acme.example/about,Industrial Automation,420,ana,2024-06-01,2026-03-20
+A003,Northwind Traders LLC,northwind.example,Wholesale,1200,ana,2022-11-05,2026-04-02
+A004,Northwind Trader,,Wholesale,,cal,2025-01-19,2025-01-19
+A005,Globex GmbH,globex.example,Manufacturing,3100,ben,2023-07-07,2026-05-11
+A006,Globex Logistics,globex-logistics.example,Logistics,260,cal,2024-03-03,2026-02-01
+A007,The Initech Company,initech.example,Software,85,ana,2024-09-12,2026-05-28
+A008,Umbrella Health,umbrella.example,Healthcare,5400,ben,2021-05-30,2025-12-12
+A009,Hooli & Sons Ltd,hooli.example,Software,150,cal,2025-02-14,2026-01-09
+A010,Hooli and Sons,hooli.example,,170,cal,2025-08-21,2026-05-02
+A011,Stark Analytics,stark.example,Analytics,60,ana,2025-10-10,2026-04-18
+A012,Stork Analytics,stork.example,Analytics,45,ben,2025-11-01,2026-03-03

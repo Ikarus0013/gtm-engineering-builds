@@ -1,0 +1,9 @@
+contact_id,strength,relationship_owner,relationship
+c1,power_user,Mara (CSM),CSM
+c2,exec_sponsor,Theo (AE),AE
+c3,power_user,Mara (CSM),CSM
+c4,admin,Theo (AE),AE
+c5,exec_sponsor,Mara (CSM),CSM
+c6,power_user,Theo (AE),AE
+c7,power_user,Mara (CSM),CSM
+c8,admin,,

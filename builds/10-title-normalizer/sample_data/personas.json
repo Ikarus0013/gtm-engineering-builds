@@ -1,0 +1,7 @@
+[
+  {"persona": "economic_buyer", "functions": ["sales", "revops", "marketing", "executive"], "seniority": ["c_level", "vp", "founder"]},
+  {"persona": "champion", "functions": ["revops", "sales", "marketing"], "seniority": ["head", "director", "manager"]},
+  {"persona": "end_user", "functions": ["sales", "revops", "marketing", "sales_engineering"], "seniority": ["ic", "entry"]},
+  {"persona": "technical_evaluator", "functions": ["it", "engineering", "data"]},
+  {"persona": "gatekeeper", "functions": ["finance", "legal", "procurement"]}
+]

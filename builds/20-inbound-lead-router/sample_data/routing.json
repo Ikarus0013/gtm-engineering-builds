@@ -1,0 +1,49 @@
+{
+  "sla_minutes": 15,
+  "max_reassignments": 1,
+  "fallback_owner": "mia",
+  "business_hours": {"start": 9, "end": 18, "weekdays": [0, 1, 2, 3, 4], "utc_offset": 0},
+
+  "disqualify": [
+    {"name": "student or personal project", "when": [{"field": "use_case", "op": "contains", "value": "student"}]},
+    {"name": "competitor domain", "when": [{"field": "email_domain", "op": "in", "value": ["rivalcorp.example"]}]},
+    {"name": "free-mail address with no company", "when": [
+      {"field": "email_domain", "op": "in", "value": ["freemail.example"]},
+      {"field": "company", "op": "missing"}]}
+  ],
+
+  "account_owners": {
+    "acme.example": "ben",
+    "globex.example": "ana"
+  },
+
+  "rules": [
+    {"name": "named strategic accounts", "pool": "strategic",
+     "when": [{"field": "email_domain", "op": "in", "value": ["umbrella.example", "wayne.example"]}]},
+    {"name": "EMEA enterprise", "pool": "emea_enterprise",
+     "when": [{"field": "region", "op": "eq", "value": "EMEA"}, {"field": "employees", "op": "gte", "value": 1000}]},
+    {"name": "EMEA", "pool": "emea",
+     "when": [{"field": "region", "op": "eq", "value": "EMEA"}]},
+    {"name": "Americas enterprise", "pool": "amer_enterprise",
+     "when": [{"field": "region", "op": "eq", "value": "AMER"}, {"field": "employees", "op": "gte", "value": 1000}]},
+    {"name": "everything else", "pool": "smb", "when": []}
+  ],
+
+  "pools": {
+    "strategic": ["ana"],
+    "emea_enterprise": ["ana", "cal"],
+    "emea": ["cal", "dee"],
+    "amer_enterprise": ["ben", "eli"],
+    "smb": ["dee", "eli", "fay"]
+  },
+
+  "reps": {
+    "ana": {"weight": 1, "manager": "mia"},
+    "ben": {"weight": 1, "manager": "mia"},
+    "cal": {"weight": 1, "manager": "mia", "ooo": [["2026-03-02", "2026-03-04"]]},
+    "dee": {"weight": 2, "manager": "mia"},
+    "eli": {"weight": 1, "manager": "mia", "daily_cap": 2},
+    "fay": {"weight": 1, "manager": "mia"},
+    "mia": {"weight": 1}
+  }
+}

@@ -1,0 +1,23 @@
+[
+  {"id": "fn-1001", "type": "funding", "account_domain": "acme.example", "occurred_at": "2026-11-18T09:00:00Z", "source": "funding_feed", "payload": {"round": "Series B", "amount_usd": 40000000}},
+  {"id": "nw-77", "event": "funding", "domain": "https://www.acme.example/", "timestamp": "2026-11-19T14:30:00Z", "source": "news_scraper", "data": {"round": "series b", "amount_usd": 40000000}},
+  {"id": "jc-501", "type": "job_change", "account_domain": "acme.example", "occurred_at": "2026-11-24T08:00:00Z", "source": "people_feed", "payload": {"person": "Ada Quill", "new_title": "VP Revenue Operations"}},
+  {"id": "hs-31", "type": "hiring_spike", "account_domain": "acme.example", "occurred_at": "2026-11-27T06:00:00Z", "source": "job_board_diff", "payload": {"function": "sales", "new_reqs": 6}},
+  {"id": "pv-9001", "type": "pricing_page_visit", "account_domain": "acme.example", "occurred_at": "2026-11-29T16:12:00Z", "source": "web", "payload": {"visitor": "v-18"}},
+  {"id": "pv-9001", "type": "pricing_page_visit", "account_domain": "acme.example", "occurred_at": "2026-11-29T16:12:00Z", "source": "web", "payload": {"visitor": "v-18"}},
+
+  {"id": "pv-9002", "type": "pricing_page_visit", "account_domain": "globex.example", "occurred_at": "2026-11-28T10:00:00Z", "source": "web", "payload": {"visitor": "v-40"}},
+  {"id": "pv-9003", "type": "pricing_page_visit", "account_domain": "globex.example", "occurred_at": "2026-11-29T10:05:00Z", "source": "web", "payload": {"visitor": "v-40"}},
+  {"id": "pv-9004", "type": "pricing_page_visit", "account_domain": "globex.example", "occurred_at": "2026-11-30T09:40:00Z", "source": "web", "payload": {"visitor": "v-41"}},
+  {"id": "ti-12", "type": "tech-install", "account_domain": "globex.example", "occurred_at": "2026-11-26T00:00:00Z", "source": "tech_diff", "payload": {"tech": "Salesforce"}},
+
+  {"id": "fn-0907", "type": "funding", "account_domain": "initech.example", "occurred_at": "2026-07-02T09:00:00Z", "source": "funding_feed", "payload": {"round": "Series A", "amount_usd": 12000000}},
+  {"id": "jc-502", "type": "job_change", "account_domain": "initech.example", "occurred_at": "2026-08-15T08:00:00Z", "source": "people_feed", "payload": {"person": "Dax Moreno", "new_title": "Chief Revenue Officer"}},
+
+  {"id": "hs-32", "type": "hiring_spike", "account_domain": "northwind.example", "occurred_at": "2026-11-25T06:00:00Z", "source": "job_board_diff", "payload": {"function": "marketing", "new_reqs": 4}},
+  {"id": "jc-503", "type": "job_change", "account_domain": "northwind.example", "occurred_at": "2026-11-20T08:00:00Z", "source": "people_feed", "payload": {"person": "Bram Oduya", "new_title": "Head of Growth"}},
+  {"id": "ti-13", "type": "tech_install", "account_domain": "northwind.example", "occurred_at": "2026-11-22T00:00:00Z", "source": "tech_diff", "payload": {"tech": "HubSpot"}},
+
+  {"id": "x-1", "type": "webinar_signup", "account_domain": "hooli.example", "occurred_at": "2026-11-29T00:00:00Z", "source": "marketing", "payload": {}},
+  {"id": "x-2", "type": "funding", "occurred_at": "2026-11-29T00:00:00Z", "source": "funding_feed", "payload": {"round": "Seed"}}
+]

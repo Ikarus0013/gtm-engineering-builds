@@ -1,0 +1,16 @@
+id,email,company,region,employees,use_case,created_at
+L01,lena@acme.example,Acme Robotics,AMER,420,Outbound automation,2026-03-02T09:05:00
+L02,milo@northwind.example,Northwind Traders,EMEA,1200,Lead routing,2026-03-02T09:12:00
+L03,nora@freemail.example,,AMER,,Just browsing,2026-03-02T09:20:00
+L04,omar@umbrella.example,Umbrella Health,AMER,5400,Enrichment,2026-03-02T09:31:00
+L05,pia@initech.example,Initech,EMEA,85,CRM cleanup,2026-03-02T09:40:00
+L06,quin@tyrell.example,Tyrell Biotech,AMER,2600,Attribution,2026-03-02T10:02:00
+L07,rhea@rivalcorp.example,RivalCorp,AMER,300,Pricing research,2026-03-02T10:15:00
+L08,sven@hooli.example,Hooli and Sons,APAC,150,Signals,2026-03-02T10:30:00
+L09,tess@stark.example,Stark Analytics,AMER,60,Signals,2026-03-02T10:44:00
+L10,umar@cyberdyne.example,Cyberdyne,AMER,8000,Enrichment,2026-03-02T11:01:00
+L11,vera@soylent.example,Soylent,AMER,40,Student thesis project,2026-03-02T11:10:00
+L12,wim@wonka.example,Wonka Industries,APAC,700,Deliverability,2026-03-02T11:25:00
+L13,xena@massive.example,Massive Dynamic,AMER,3100,Lead routing,2026-03-02T11:40:00
+L14,yuri@globex.example,Globex,EMEA,3100,Expansion,2026-03-02T17:50:00
+L15,zoe@oscorp.example,Oscorp,LATAM,90,Signals,2026-03-02T17:55:00

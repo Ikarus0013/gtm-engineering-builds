@@ -1,0 +1,13 @@
+email,domain,account_id,name
+ada.quill@acme.example,acme.example,ACC-0001,Ada Quill
+Quinn.Adler+work@Pied.example,pied.example,ACC-0002,Quinn Adler
+sami.kato@bluth.example,bluth.example,ACC-0003,Sami Kato
+zed.park@oldco.example,oldco.example,ACC-0004,Zed Park
+r.h.e.a.malik@googlemail.com,,ACC-0005,Rhea Malik
+milo.reyes@oscorp.example,oscorp.example,ACC-0006,Milo Reyes
+dax.moreno@eu.initech.example,eu.initech.example,ACC-0007,Dax Moreno
+ivy.chen@rivalroute.example,rivalroute.example,ACC-0008,Ivy Chen
+omar.haddad@vandelay.example,vandelay.example,ACC-0042,Omar Haddad
+nora.pike@aperture.example,aperture.example,ACC-0009,Nora Pike
+cleo.varga@globex.example,globex.example,ACC-0010,Cleo Varga
+someone.else@gmail.com,,ACC-0011,Someone Else

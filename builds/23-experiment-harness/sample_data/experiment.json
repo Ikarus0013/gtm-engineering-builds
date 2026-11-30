@@ -1,0 +1,13 @@
+{
+  "name": "q2-opener-test",
+  "metric": "account engaged within 14 days (reply, meeting or pricing-page visit)",
+  "control": "A",
+  "variants": {"A": 1, "B": 1, "C": 1},
+  "holdout": 0.10,
+  "baseline": 0.08,
+  "mde_relative": 0.40,
+  "alpha": 0.05,
+  "power": 0.80,
+  "started": "2026-04-06",
+  "horizon_days": 14
+}

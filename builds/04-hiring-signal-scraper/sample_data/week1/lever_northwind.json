@@ -1,0 +1,38 @@
+[
+ {
+  "id": "a1f0",
+  "text": "Growth Marketing Manager",
+  "categories": {
+   "team": "Marketing",
+   "location": "London",
+   "commitment": "Full-time"
+  },
+  "createdAt": 1795000000000,
+  "hostedUrl": "https://jobs.lever.co/northwind/a1f0",
+  "descriptionPlain": "Own paid and lifecycle. HubSpot and Segment."
+ },
+ {
+  "id": "a1f1",
+  "text": "Customer Success Manager",
+  "categories": {
+   "team": "Customer Success",
+   "location": "London",
+   "commitment": "Full-time"
+  },
+  "createdAt": 1795000000000,
+  "hostedUrl": "https://jobs.lever.co/northwind/a1f1",
+  "descriptionPlain": "Manage a book of 40 accounts in Gainsight."
+ },
+ {
+  "id": "a1f2",
+  "text": "Data Analyst",
+  "categories": {
+   "team": "Data",
+   "location": "Remote",
+   "commitment": "Full-time"
+  },
+  "createdAt": 1795000000000,
+  "hostedUrl": "https://jobs.lever.co/northwind/a1f2",
+  "descriptionPlain": "SQL, dbt, Looker."
+ }
+]

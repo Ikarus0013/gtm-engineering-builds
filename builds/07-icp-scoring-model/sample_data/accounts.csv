@@ -1,0 +1,13 @@
+domain,industry,employees,region,funding_stage,tech,hiring_sales
+prospect001.example,healthcare,122,emea,seed,salesforce,true
+prospect002.example,fintech,20,emea,series_b,,true
+prospect003.example,ecommerce,427,apac,bootstrapped,,true
+prospect004.example,manufacturing,11118,apac,series_c_plus,marketo,false
+prospect005.example,saas,64,na,bootstrapped,hubspot,false
+prospect006.example,saas,16,apac,bootstrapped,salesforce|outreach|hubspot,true
+prospect007.example,ecommerce,24,apac,series_b,salesforce|hubspot,true
+prospect008.example,fintech,169,emea,seed,salesforce,true
+prospect009.example,healthcare,18,apac,bootstrapped,marketo,true
+prospect010.example,ecommerce,141,na,bootstrapped,marketo,false
+prospect011.example,ecommerce,393,apac,series_b,marketo,false
+prospect012.example,manufacturing,622,apac,series_b,,true

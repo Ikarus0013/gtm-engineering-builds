@@ -1,0 +1,31 @@
+{
+ "cik": "9990003",
+ "entityType": "operating",
+ "name": "Initech Group",
+ "tickers": [],
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0009990003-26-000007",
+    "0009990003-26-000006"
+   ],
+   "filingDate": [
+    "2026-11-29",
+    "2026-11-20"
+   ],
+   "form": [
+    "10-K",
+    "8-K"
+   ],
+   "items": [
+    "",
+    "2.02,9.01"
+   ],
+   "primaryDocument": [
+    "initech-10k.htm",
+    "initech-8k.htm"
+   ]
+  },
+  "files": []
+ }
+}

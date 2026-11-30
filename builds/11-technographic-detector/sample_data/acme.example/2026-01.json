@@ -1,0 +1,41 @@
+{
+ "http": {
+  "status": 200,
+  "headers": [
+   [
+    "Server",
+    "cloudflare"
+   ],
+   [
+    "CF-RAY",
+    "8a1b2c3d4e5f-AMS"
+   ],
+   [
+    "Set-Cookie",
+    "hubspotutk=0f3a; Path=/; Secure"
+   ],
+   [
+    "Set-Cookie",
+    "_ga=GA1.1.1; Path=/"
+   ]
+  ],
+  "body": "<!doctype html><html><head><title>Acme - Revenue software</title>\n<meta name=\"generator\" content=\"WordPress 6.4\">\n<script async src=\"https://www.googletagmanager.com/gtm.js?id=GTM-ABC1234\"></script>\n<script src=\"//js.hs-scripts.com/1234567.js\" id=\"hs-script-loader\"></script>\n<link rel=\"stylesheet\" href=\"/wp-content/themes/acme/style.css\">\n</head><body><h1>Acme</h1>\n<script>window.intercomSettings={app_id:\"abc\"};</script>\n<script src=\"https://widget.intercom.io/widget/abc\"></script>\n<a href=\"https://boards.greenhouse.io/acme\">Careers</a>\n</body></html>"
+ },
+ "dns": {
+  "acme.example": {
+   "MX": [
+    "1 aspmx.l.google.com.",
+    "5 alt1.aspmx.l.google.com."
+   ],
+   "TXT": [
+    "\"v=spf1 include:_spf.google.com include:1234567.spf06.hubspotemail.net ~all\"",
+    "\"atlassian-domain-verification=abc123\""
+   ]
+  },
+  "help.acme.example": {
+   "CNAME": [
+    "acme.zendesk.com."
+   ]
+  }
+ }
+}

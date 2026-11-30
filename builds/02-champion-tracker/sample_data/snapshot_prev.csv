@@ -1,0 +1,10 @@
+contact_id,full_name,company,domain,title,company_employees,company_industry,as_of
+c1,Ada Quill,Acme,acme.example,RevOps Manager,400,software,2026-10-31
+c2,Bram Oduya,Northwind,northwind.example,Head of Growth,900,ecommerce,2026-10-31
+c3,Cleo Varga,Globex,globex.example,Director of Sales Development,2200,fintech,2026-10-31
+c4,Dax Moreno,Initech,initech.example,Sales Operations Lead,150,software,2026-10-31
+c5,Esme Larkin,Umbrella,umbrella.example,VP Marketing,3000,healthtech,2026-10-31
+c6,Finn Okafor,Hooli,hooli.example,Sales Manager,1200,software,2026-10-31
+c7,Greta Ilves,Stark,stark.example,Growth Engineer,700,software,2026-10-31
+c8,Hugo Santos,Wayne,wayne.example,Marketing Ops Manager,5000,fintech,2026-10-31
+c9,Ines Novak,Soylent,soylent.example,CRM Admin,300,ecommerce,2026-10-31

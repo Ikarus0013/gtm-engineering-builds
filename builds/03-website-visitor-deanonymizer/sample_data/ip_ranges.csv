@@ -1,0 +1,9 @@
+cidr,org,domain,kind
+203.0.113.0/26,Acme Inc,acme.example,business
+203.0.113.64/26,Globex Corporation,globex.example,business
+203.0.113.128/26,Initech LLC,initech.example,business
+203.0.113.192/26,Tyrell Corp,tyrell.example,business
+198.51.100.0/24,Coastal Broadband,,isp
+198.51.100.128/25,Wonka Ltd,wonka.example,business
+192.0.2.0/25,Nimbus Cloud Hosting,,cloud
+192.0.2.128/25,Example State University,,education

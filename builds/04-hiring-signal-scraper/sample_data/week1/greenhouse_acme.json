@@ -1,0 +1,55 @@
+{
+ "jobs": [
+  {
+   "id": 4001,
+   "title": "Senior Backend Engineer",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "Remote"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Engineering"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4001",
+   "content": "&lt;p&gt;Build our core API. Python, Postgres.&lt;/p&gt;"
+  },
+  {
+   "id": 4002,
+   "title": "Account Executive, Mid-Market",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "New York"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Sales"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4002",
+   "content": "&lt;p&gt;Close deals. Experience with &lt;strong&gt;Salesforce&lt;/strong&gt; &amp;amp; Gong preferred.&lt;/p&gt;"
+  },
+  {
+   "id": 4003,
+   "title": "Product Designer",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "Remote"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Product"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4003",
+   "content": "&lt;p&gt;Own our design system.&lt;/p&gt;"
+  }
+ ],
+ "meta": {
+  "total": 3
+ }
+}

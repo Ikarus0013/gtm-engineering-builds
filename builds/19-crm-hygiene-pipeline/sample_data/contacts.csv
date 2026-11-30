@@ -1,0 +1,15 @@
+id,name,email,title,phone,account_id,created_at,updated_at,last_activity_at,bounced,job_changed,opted_out
+C001,Ada Quill,ada.quill@acme.example,VP Revenue Operations,,A001,2023-02-11,2024-01-15,2026-05-20,,,
+C002,Ada Quill,Ada.Quill+events@acme.example,VP RevOps,+1 415 555 0101,A002,2025-03-01,2026-03-20,2026-03-20,,,
+C003,Bram Oduya,bram@northwind.example,Head of Growth,,A003,2022-11-06,2026-04-02,2026-04-02,,,
+C004,Bram Oduyah,b.oduya@northwind.example,Head of Growth,+1 212 555 0144,A003,2024-08-08,2025-09-09,2025-09-09,,,
+C005,Cleo Varga,cleo.varga@globex.example,Director of Sales Development,,A005,2023-07-08,2026-05-11,2026-05-11,,,
+C006,Dax Moreno,dax@initech.example,Chief Revenue Officer,,A007,2024-09-12,2026-05-28,2026-05-28,,,
+C007,Esme Larkin,esme@umbrella.example,RevOps Manager,,A008,2021-06-01,2023-10-10,2023-10-10,,,
+C008,Finn Okafor,finn@hooli.example,VP Marketing,,A009,2025-02-14,2026-01-09,2026-01-09,true,,
+C009,Greta Ilves,greta@stark.example,Sales Operations Lead,,A011,2025-10-10,2026-04-18,2026-04-18,,true,
+C010,Hugo Santos,hugo@umbrella.example,Head of Demand Generation,,A008,2021-06-01,2025-12-12,2025-12-12,,,
+C011,Ines Novak,ines.novak@freemail.example,Growth Engineer,,A006,2024-03-03,2026-02-01,2026-02-01,,,
+C012,Ines Nowak,ines.nowak@freemail.example,Consultant,,,2025-05-05,2025-05-05,2025-05-05,,,
+C013,Jude Akande,jude@stork.example,GTM Engineer,,A012,2025-11-01,2026-03-03,2026-03-03,,,true
+C014,Kai Lindqvist,kai@globex.example,Director of Revenue Operations,,A005,2023-09-09,2024-11-11,2024-11-11,,,

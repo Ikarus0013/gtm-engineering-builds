@@ -1,0 +1,232 @@
+"""Multi-Channel Orchestrator.
+
+One sequence across email, LinkedIn and phone, with one stop rule for all of
+them. A state machine per contact decides what is due today in the contact's
+own business hours, skips channels it has no data for, respects daily caps
+per rep, and stops everything the moment anyone replies, books a meeting or
+opts out. It emits sends and human tasks; it does not log in to anything.
+
+    python3 orchestrator.py demo
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import sqlite3
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class Step:
+    channel: str      # email | linkedin | call
+    delay_days: int   # business days after the previous touch
+    template: str
+
+
+DEFAULT_SEQUENCE = (
+    Step("email", 0, "intro"),
+    Step("linkedin", 1, "connection_note"),
+    Step("call", 2, "first_call"),
+    Step("email", 2, "follow_up"),
+    Step("call", 3, "second_call"),
+    Step("email", 4, "closing_note"),
+)
+REQUIRES = {"email": "email", "linkedin": "linkedin_url", "call": "phone"}
+AUTOMATED = {"email"}  # everything else becomes a task a human does
+DEFAULT_CAPS = {"email": 40, "linkedin": 20, "call": 40}  # per rep per day
+# event -> (reason for the contact, reason for colleagues at the same account or None)
+STOP_RULES = {
+    "replied": ("replied", "colleague_replied"),
+    "meeting_booked": ("meeting_booked", "account_meeting_booked"),
+    "opted_out": ("opted_out", None),
+    "not_interested": ("not_interested", None),
+    "wrong_person": ("wrong_person", None),
+}
+
+
+def add_business_days(day: date, n: int) -> date:
+    while day.weekday() >= 5:  # land on a weekday first
+        day += timedelta(days=1)
+    while n > 0:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            n -= 1
+    return day
+
+
+class Orchestrator:
+    def __init__(self, sequence=DEFAULT_SEQUENCE, db_path: str = ":memory:", window=(9, 17),
+                 daily_caps: dict | None = None,
+                 is_suppressed: Callable[[dict], bool] = lambda contact: False,
+                 on_opt_out: Callable[[dict], None] = lambda contact: None):
+        self.sequence = tuple(sequence)
+        self.window = window
+        self.caps = daily_caps or DEFAULT_CAPS
+        self.is_suppressed = is_suppressed
+        self.on_opt_out = on_opt_out
+        self.db = sqlite3.connect(db_path)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS contacts (id TEXT PRIMARY KEY, name TEXT, account TEXT, rep TEXT,
+                email TEXT, phone TEXT, linkedin_url TEXT, utc_offset INTEGER, email_valid INTEGER DEFAULT 1);
+            CREATE TABLE IF NOT EXISTS enrollments (contact_id TEXT PRIMARY KEY, step INTEGER, due TEXT,
+                status TEXT, reason TEXT);
+            CREATE TABLE IF NOT EXISTS tasks (day TEXT, rep TEXT, contact_id TEXT, channel TEXT, kind TEXT,
+                template TEXT, step INTEGER);
+            CREATE TABLE IF NOT EXISTS log (ts TEXT, contact_id TEXT, event TEXT, detail TEXT);
+        """)
+
+    def _log(self, now: datetime, contact_id: str, event: str, detail: str = "") -> None:
+        self.db.execute("INSERT INTO log VALUES (?,?,?,?)", (now.isoformat(), contact_id, event, detail))
+
+    def _local(self, now: datetime, contact) -> datetime:
+        return now + timedelta(hours=int(contact["utc_offset"] or 0))
+
+    def enroll(self, contact: dict, now: datetime) -> str:
+        self.db.execute("INSERT OR REPLACE INTO contacts VALUES (?,?,?,?,?,?,?,?,1)", tuple(
+            contact.get(k) or (0 if k == "utc_offset" else "") for k in
+            ("id", "name", "account", "rep", "email", "phone", "linkedin_url", "utc_offset")))
+        if self.is_suppressed(contact):
+            status, reason = "stopped", "suppressed"
+        else:
+            status, reason = "active", ""
+        due = add_business_days(self._local(now, contact).date(), self.sequence[0].delay_days)
+        self.db.execute("INSERT OR REPLACE INTO enrollments VALUES (?,?,?,?,?)",
+                        (contact["id"], 0, due.isoformat(), status, reason))
+        self._log(now, contact["id"], "enrolled", reason)
+        self.db.commit()
+        return status
+
+    def _can_run(self, contact, channel: str) -> bool:
+        if not contact[REQUIRES[channel]]:
+            return False
+        return channel != "email" or bool(contact["email_valid"])
+
+    def tick(self, now: datetime) -> list[dict]:
+        """Emit everything due right now. Safe to call as often as you like."""
+        emitted = []
+        today = now.date().isoformat()
+        rows = self.db.execute("""SELECT e.*, c.* FROM enrollments e JOIN contacts c ON c.id = e.contact_id
+                                  WHERE e.status = 'active' ORDER BY e.due, c.id""").fetchall()
+        for row in rows:
+            local = self._local(now, row)
+            if local.weekday() >= 5 or not (self.window[0] <= local.hour < self.window[1]):
+                continue
+            if self.is_suppressed(dict(row)):
+                self._stop(now, row["id"], "suppressed")
+                continue
+            idx, due = row["step"], date.fromisoformat(row["due"])
+            while idx < len(self.sequence) and due <= local.date():
+                step = self.sequence[idx]
+                if not self._can_run(row, step.channel):
+                    # The skipped step keeps its slot: the next one is timed from where it would have been.
+                    self._log(now, row["id"], "skipped", f"{step.channel}: no usable {REQUIRES[step.channel]}")
+                    idx += 1
+                    if idx < len(self.sequence):
+                        due = add_business_days(due, self.sequence[idx].delay_days)
+                    continue
+                used = self.db.execute("SELECT COUNT(*) FROM tasks WHERE day=? AND rep=? AND channel=?",
+                                       (today, row["rep"], step.channel)).fetchone()[0]
+                if used >= self.caps.get(step.channel, 10 ** 9):
+                    break  # over the rep's cap: stays due and goes out on a later tick
+                task = {"day": today, "rep": row["rep"], "contact_id": row["id"], "name": row["name"],
+                        "channel": step.channel, "kind": "send" if step.channel in AUTOMATED else "task",
+                        "template": step.template, "step": idx + 1}
+                self.db.execute("INSERT INTO tasks VALUES (?,?,?,?,?,?,?)", (
+                    today, task["rep"], task["contact_id"], task["channel"], task["kind"], task["template"], idx + 1))
+                emitted.append(task)
+                idx += 1
+                if idx < len(self.sequence):  # never two touches on the same day
+                    due = add_business_days(local.date(), max(1, self.sequence[idx].delay_days))
+                break
+            if idx >= len(self.sequence):
+                self.db.execute("UPDATE enrollments SET step=?, status='finished', reason='sequence_complete' "
+                                "WHERE contact_id=?", (idx, row["id"]))
+            else:
+                self.db.execute("UPDATE enrollments SET step=?, due=? WHERE contact_id=?",
+                                (idx, due.isoformat(), row["id"]))
+        self.db.commit()
+        return emitted
+
+    def _stop(self, now: datetime, contact_id: str, reason: str) -> None:
+        changed = self.db.execute("UPDATE enrollments SET status='stopped', reason=? "
+                                  "WHERE contact_id=? AND status='active'", (reason, contact_id)).rowcount
+        if changed:
+            self._log(now, contact_id, "stopped", reason)
+
+    def record_event(self, contact_id: str, event: str, now: datetime) -> None:
+        """Feed in anything that happened on any channel: a reply, a booking, an opt-out, a bounce."""
+        contact = self.db.execute("SELECT * FROM contacts WHERE id=?", (contact_id,)).fetchone()
+        self._log(now, contact_id, event)
+        if event == "bounced":  # the address is dead, the person is not: other channels continue
+            self.db.execute("UPDATE contacts SET email_valid=0 WHERE id=?", (contact_id,))
+        elif event in STOP_RULES:
+            own_reason, account_reason = STOP_RULES[event]
+            self._stop(now, contact_id, own_reason)
+            if event == "opted_out":
+                self.on_opt_out(dict(contact))
+            if account_reason:
+                for (other,) in self.db.execute("SELECT id FROM contacts WHERE account=? AND id<>?",
+                                                (contact["account"], contact_id)).fetchall():
+                    self._stop(now, other, account_reason)
+        self.db.commit()
+
+    def resume(self, contact_id: str, now: datetime) -> None:
+        """A rep decides a colleague-stopped contact should continue after all."""
+        contact = self.db.execute("SELECT * FROM contacts WHERE id=?", (contact_id,)).fetchone()
+        due = add_business_days(self._local(now, contact).date(), 1)
+        self.db.execute("UPDATE enrollments SET status='active', reason='', due=? WHERE contact_id=? "
+                        "AND status='stopped' AND reason IN ('colleague_replied', 'account_meeting_booked')",
+                        (due.isoformat(), contact_id))
+        self._log(now, contact_id, "resumed")
+        self.db.commit()
+
+    def states(self) -> list[dict]:
+        return [dict(r) for r in self.db.execute(
+            """SELECT c.id, c.name, c.account, e.step, e.status, e.reason FROM enrollments e
+               JOIN contacts c ON c.id = e.contact_id ORDER BY c.account, c.id""")]
+
+
+def load_csv(path: str) -> list[dict]:
+    with open(path, newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def demo() -> None:
+    orch = Orchestrator()
+    start = datetime(2026, 11, 2, 0, 0)  # a Monday, UTC
+    for contact in load_csv(str(Path(__file__).parent / "sample_data" / "contacts.csv")):
+        orch.enroll(contact, start)
+    events = {  # (day offset, hour UTC) -> things that happen in the outside world
+        (1, 20): ("c7", "opted_out"), (2, 12): ("c6", "bounced"), (3, 18): ("c1", "replied"),
+        (8, 22): ("c4", "meeting_booked"),
+    }
+    for hour in range(24 * 19):
+        now = start + timedelta(hours=hour)
+        if (hour // 24, hour % 24) in events:
+            contact_id, event = events[(hour // 24, hour % 24)]
+            orch.record_event(contact_id, event, now)
+            print(f"{now:%a %d %b %H:%M}  EVENT  {contact_id} {event}")
+        for t in orch.tick(now):
+            print(f"{now:%a %d %b %H:%M}  {t['rep']:<5} {t['kind']:<4} {t['channel']:<8} "
+                  f"step {t['step']} {t['template']:<16} -> {t['name']}")
+    print("\nfinal state:")
+    for s in orch.states():
+        print(f"  {s['account']:<18} {s['name']:<14} {s['status']:<9} {s['reason']:<24} "
+              f"reached step {s['step']}/{len(orch.sequence)}")
+    skipped = orch.db.execute("SELECT contact_id, detail FROM log WHERE event='skipped'").fetchall()
+    print("\nskipped steps:", ", ".join(f"{c} ({d})" for c, d in skipped))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_subparsers(dest="cmd", required=True).add_parser("demo")
+    parser.parse_args()
+    demo()
+
+
+if __name__ == "__main__":
+    main()

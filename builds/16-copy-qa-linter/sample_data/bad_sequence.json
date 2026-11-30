@@ -1,0 +1,20 @@
+{
+  "name": "Q4 RevOps push",
+  "sender": {
+    "sender_name": "Maya Ortiz",
+    "sender_company": "Acme Routing",
+    "sender_address": "Acme Routing, 500 Harbor Street, Suite 4, Springfield",
+    "unsubscribe_link": "https://getacme.example/unsubscribe"
+  },
+  "footer": "",
+  "steps": [
+    {
+      "subject": "RE: QUICK QUESTION!!",
+      "body": "Hi {{first_name}},\n\nI noticed {{company}} is hiring and I wanted to reach out because {{pain_point}} is something our revolutionary, industry-leading platform fundamentally eliminates for organizations undergoing comprehensive transformational initiatives across their go-to-market infrastructure.\n\nAct now, this is a limited time offer with a 100% money-back guarantee!! Click here: https://bit.ly/3xYzAbC or see https://getacme.example/demo and https://getacme.example/pricing and <a href=\"https://trk.mailhost.example/c/123\">https://getacme.example/case-study</a>\n\nIt is TOTALLY FREE to try.\n\n{Best|Cheers|},\n{{sender_nme}}"
+    },
+    {
+      "subject": "{Following up|Checking in} on {{company}",
+      "body": "Hi [First Name], {just bumping this|any thoughts?\n\n{sender_name}"
+    }
+  ]
+}

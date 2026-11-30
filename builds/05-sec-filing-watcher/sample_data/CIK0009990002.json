@@ -1,0 +1,31 @@
+{
+ "cik": "9990002",
+ "entityType": "operating",
+ "name": "Globex Corp",
+ "tickers": [],
+ "filings": {
+  "recent": {
+   "accessionNumber": [
+    "0009990002-26-000112",
+    "0009990002-26-000110"
+   ],
+   "filingDate": [
+    "2026-11-28",
+    "2026-11-27"
+   ],
+   "form": [
+    "8-K",
+    "8-K/A"
+   ],
+   "items": [
+    "2.01,1.01,9.01",
+    "2.05"
+   ],
+   "primaryDocument": [
+    "globex-8k.htm",
+    "globex-8ka.htm"
+   ]
+  },
+  "files": []
+ }
+}

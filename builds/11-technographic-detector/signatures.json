@@ -1,0 +1,560 @@
+[
+ {
+  "name": "HubSpot",
+  "category": "marketing_automation",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "js\\.hs-scripts\\.com|js\\.hsforms\\.net|js\\.hs-analytics\\.net",
+    "confidence": 0.95
+   },
+   {
+    "where": "cookie",
+    "pattern": "^(hubspotutk|__hstc)$",
+    "confidence": 0.9
+   },
+   {
+    "where": "txt",
+    "pattern": "include:\\S*hubspotemail\\.net",
+    "confidence": 0.8
+   }
+  ]
+ },
+ {
+  "name": "Marketo",
+  "category": "marketing_automation",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "munchkin\\.marketo\\.net",
+    "confidence": 0.95
+   },
+   {
+    "where": "cookie",
+    "pattern": "^_mkto_trk$",
+    "confidence": 0.9
+   },
+   {
+    "where": "txt",
+    "pattern": "include:\\S*mktomail\\.com",
+    "confidence": 0.8
+   }
+  ]
+ },
+ {
+  "name": "Salesforce Account Engagement (Pardot)",
+  "category": "marketing_automation",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "pi\\.pardot\\.com|pardot\\.com/pd\\.js",
+    "confidence": 0.95
+   },
+   {
+    "where": "cname",
+    "pattern": "\\.pardot\\.com$",
+    "confidence": 0.85
+   }
+  ]
+ },
+ {
+  "name": "Mailchimp",
+  "category": "marketing_automation",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "chimpstatic\\.com",
+    "confidence": 0.9
+   },
+   {
+    "where": "txt",
+    "pattern": "include:servers\\.mcsv\\.net",
+    "confidence": 0.8
+   }
+  ]
+ },
+ {
+  "name": "Salesforce",
+  "category": "crm",
+  "checks": [
+   {
+    "where": "txt",
+    "pattern": "include:_spf\\.salesforce\\.com",
+    "confidence": 0.8
+   },
+   {
+    "where": "html",
+    "pattern": "webto(lead|case)|\\.my\\.salesforce\\.com",
+    "confidence": 0.7
+   }
+  ]
+ },
+ {
+  "name": "Google Tag Manager",
+  "category": "analytics",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "googletagmanager\\.com/gtm\\.js",
+    "confidence": 0.95
+   },
+   {
+    "where": "html",
+    "pattern": "GTM-[A-Z0-9]{4,}",
+    "confidence": 0.7
+   }
+  ]
+ },
+ {
+  "name": "Google Analytics",
+  "category": "analytics",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "googletagmanager\\.com/gtag/js|google-analytics\\.com",
+    "confidence": 0.95
+   },
+   {
+    "where": "cookie",
+    "pattern": "^_ga($|_)",
+    "confidence": 0.9
+   }
+  ]
+ },
+ {
+  "name": "Segment",
+  "category": "analytics",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "cdn\\.segment\\.com",
+    "confidence": 0.95
+   },
+   {
+    "where": "cookie",
+    "pattern": "^ajs_(anonymous|user)_id$",
+    "confidence": 0.9
+   }
+  ]
+ },
+ {
+  "name": "Hotjar",
+  "category": "analytics",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "static\\.hotjar\\.com",
+    "confidence": 0.95
+   },
+   {
+    "where": "cookie",
+    "pattern": "^_hj",
+    "confidence": 0.8
+   }
+  ]
+ },
+ {
+  "name": "Intercom",
+  "category": "chat",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "widget\\.intercom\\.io|js\\.intercomcdn\\.com",
+    "confidence": 0.95
+   },
+   {
+    "where": "cookie",
+    "pattern": "^intercom-(id|session)",
+    "confidence": 0.9
+   }
+  ]
+ },
+ {
+  "name": "Drift",
+  "category": "chat",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "js\\.driftt\\.com",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Zendesk",
+  "category": "support",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "static\\.zdassets\\.com",
+    "confidence": 0.9
+   },
+   {
+    "where": "cname",
+    "pattern": "\\.zendesk\\.com$",
+    "confidence": 0.9
+   },
+   {
+    "where": "txt",
+    "pattern": "include:mail\\.zendesk\\.com",
+    "confidence": 0.8
+   }
+  ]
+ },
+ {
+  "name": "Calendly",
+  "category": "scheduling",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "assets\\.calendly\\.com|calendly\\.com/assets",
+    "confidence": 0.9
+   }
+  ]
+ },
+ {
+  "name": "Chili Piper",
+  "category": "scheduling",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "js\\.chilipiper\\.com",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "6sense",
+  "category": "intent_data",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "j\\.6sc\\.co",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Clearbit",
+  "category": "intent_data",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "tag\\.clearbit\\.com",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "LinkedIn Insight Tag",
+  "category": "advertising",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "snap\\.licdn\\.com",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Meta Pixel",
+  "category": "advertising",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "connect\\.facebook\\.net",
+    "confidence": 0.9
+   },
+   {
+    "where": "txt",
+    "pattern": "^facebook-domain-verification=",
+    "confidence": 0.6
+   }
+  ]
+ },
+ {
+  "name": "Stripe",
+  "category": "payments",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "js\\.stripe\\.com",
+    "confidence": 0.9
+   },
+   {
+    "where": "txt",
+    "pattern": "^stripe-verification=",
+    "confidence": 0.7
+   }
+  ]
+ },
+ {
+  "name": "Google Workspace",
+  "category": "email_provider",
+  "checks": [
+   {
+    "where": "mx",
+    "pattern": "(aspmx\\.l\\.)?google(mail)?\\.com$",
+    "confidence": 0.95
+   },
+   {
+    "where": "txt",
+    "pattern": "include:_spf\\.google\\.com",
+    "confidence": 0.7
+   }
+  ]
+ },
+ {
+  "name": "Microsoft 365",
+  "category": "email_provider",
+  "checks": [
+   {
+    "where": "mx",
+    "pattern": "\\.mail\\.protection\\.outlook\\.com$",
+    "confidence": 0.95
+   },
+   {
+    "where": "txt",
+    "pattern": "include:spf\\.protection\\.outlook\\.com",
+    "confidence": 0.7
+   },
+   {
+    "where": "txt",
+    "pattern": "^MS=ms\\d+",
+    "confidence": 0.6
+   }
+  ]
+ },
+ {
+  "name": "Proofpoint",
+  "category": "email_security",
+  "checks": [
+   {
+    "where": "mx",
+    "pattern": "\\.pphosted\\.com$|\\.ppe-hosted\\.com$",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Mimecast",
+  "category": "email_security",
+  "checks": [
+   {
+    "where": "mx",
+    "pattern": "\\.mimecast\\.com$",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "SendGrid",
+  "category": "email_sending",
+  "checks": [
+   {
+    "where": "txt",
+    "pattern": "include:sendgrid\\.net",
+    "confidence": 0.85
+   },
+   {
+    "where": "cname",
+    "pattern": "\\.sendgrid\\.net$",
+    "confidence": 0.85
+   }
+  ]
+ },
+ {
+  "name": "Mailgun",
+  "category": "email_sending",
+  "checks": [
+   {
+    "where": "txt",
+    "pattern": "include:mailgun\\.org",
+    "confidence": 0.85
+   },
+   {
+    "where": "cname",
+    "pattern": "\\.mailgun\\.org$",
+    "confidence": 0.85
+   }
+  ]
+ },
+ {
+  "name": "Amazon SES",
+  "category": "email_sending",
+  "checks": [
+   {
+    "where": "txt",
+    "pattern": "include:amazonses\\.com",
+    "confidence": 0.85
+   }
+  ]
+ },
+ {
+  "name": "Cloudflare",
+  "category": "cdn_hosting",
+  "checks": [
+   {
+    "where": "header",
+    "pattern": "^server: cloudflare",
+    "confidence": 0.95
+   },
+   {
+    "where": "header",
+    "pattern": "^cf-ray:",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Vercel",
+  "category": "cdn_hosting",
+  "checks": [
+   {
+    "where": "header",
+    "pattern": "^server: vercel",
+    "confidence": 0.95
+   },
+   {
+    "where": "header",
+    "pattern": "^x-vercel-id:",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Netlify",
+  "category": "cdn_hosting",
+  "checks": [
+   {
+    "where": "header",
+    "pattern": "^server: netlify",
+    "confidence": 0.95
+   },
+   {
+    "where": "header",
+    "pattern": "^x-nf-request-id:",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "WordPress",
+  "category": "cms",
+  "checks": [
+   {
+    "where": "html",
+    "pattern": "/wp-content/|/wp-includes/",
+    "confidence": 0.9
+   },
+   {
+    "where": "html",
+    "pattern": "<meta[^>]+generator[^>]+WordPress",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Webflow",
+  "category": "cms",
+  "checks": [
+   {
+    "where": "html",
+    "pattern": "data-wf-site=|<meta[^>]+generator[^>]+Webflow",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Shopify",
+  "category": "ecommerce",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "cdn\\.shopify\\.com",
+    "confidence": 0.95
+   },
+   {
+    "where": "header",
+    "pattern": "^x-shopid:",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Next.js",
+  "category": "web_framework",
+  "checks": [
+   {
+    "where": "html",
+    "pattern": "__NEXT_DATA__|/_next/static/",
+    "confidence": 0.9
+   },
+   {
+    "where": "header",
+    "pattern": "^x-powered-by: next\\.js",
+    "confidence": 0.95
+   }
+  ]
+ },
+ {
+  "name": "Greenhouse",
+  "category": "recruiting",
+  "checks": [
+   {
+    "where": "script",
+    "pattern": "boards\\.greenhouse\\.io",
+    "confidence": 0.9
+   },
+   {
+    "where": "html",
+    "pattern": "boards\\.greenhouse\\.io|job-boards\\.greenhouse\\.io",
+    "confidence": 0.85
+   }
+  ]
+ },
+ {
+  "name": "Lever",
+  "category": "recruiting",
+  "checks": [
+   {
+    "where": "html",
+    "pattern": "jobs\\.lever\\.co",
+    "confidence": 0.85
+   }
+  ]
+ },
+ {
+  "name": "Atlassian",
+  "category": "collaboration",
+  "checks": [
+   {
+    "where": "txt",
+    "pattern": "^atlassian-domain-verification=",
+    "confidence": 0.8
+   }
+  ]
+ },
+ {
+  "name": "DocuSign",
+  "category": "esignature",
+  "checks": [
+   {
+    "where": "txt",
+    "pattern": "^docusign=",
+    "confidence": 0.8
+   }
+  ]
+ },
+ {
+  "name": "Zoom",
+  "category": "collaboration",
+  "checks": [
+   {
+    "where": "txt",
+    "pattern": "^ZOOM_verify_",
+    "confidence": 0.8
+   }
+  ]
+ }
+]

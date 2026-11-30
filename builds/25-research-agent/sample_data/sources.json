@@ -1,0 +1,7 @@
+[
+  {"id": "10k", "type": "10-K", "title": "Acme annual report, fiscal 2026", "url": "https://investors.acme.example/10-k-2026", "published": "2026-09-15", "file": "10k_excerpt.txt"},
+  {"id": "podcast", "type": "podcast", "title": "Revenue Leaders podcast: Acme's VP RevOps", "url": "https://podcast.example/episodes/acme-revops", "published": "2026-10-20", "file": "podcast_transcript.txt"},
+  {"id": "careers", "type": "careers", "title": "Acme careers: GTM Engineer", "url": "https://acme.example/careers/gtm-engineer", "published": "2026-11-22", "file": "careers_page.html"},
+  {"id": "old_press", "type": "press", "title": "Acme press release: Lisbon office", "url": "https://acme.example/press/lisbon", "published": "2024-03-01", "file": "old_press_release.txt"},
+  {"id": "blocked", "type": "press", "title": "Acme newsroom", "url": "https://acme.example/news", "published": "2026-11-01", "file": "blocked_page.html"}
+]

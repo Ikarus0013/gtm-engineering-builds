@@ -1,0 +1,6 @@
+domain,name,status,open_opp,owner
+tyrell.example,Tyrell,prospect,yes,Priya (AE)
+cyberdyne.example,Cyberdyne,prospect,no,Jonas (AE)
+wonka.example,Wonka,customer,no,Mara (CSM)
+initech.example,Initech,customer,no,Mara (CSM)
+umbrella.example,Umbrella,customer,no,Mara (CSM)

@@ -1,0 +1,7 @@
+Host: Welcome back. Today we have the VP of Revenue Operations at Acme. How is the year going?
+
+Guest: It has been busy. Honestly, the biggest challenge right now is data quality in the CRM, because about a third of our account records have no owner. And we still reconcile territories by hand in spreadsheets every quarter. It takes two people a full week.
+
+Host: What is the plan for next year?
+
+Guest: Our top priority is getting speed to lead under five minutes for inbound. We will also consolidate from three sequencing tools down to one. I think reps should spend their time selling.

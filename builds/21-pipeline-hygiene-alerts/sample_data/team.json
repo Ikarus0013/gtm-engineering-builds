@@ -1,0 +1,8 @@
+{
+  "quarter_end": "2026-06-30",
+  "reps": {
+    "ana": {"manager": "mia", "quota": 300000, "closed_won": 140000},
+    "ben": {"manager": "mia", "quota": 250000, "closed_won": 60000},
+    "cal": {"manager": "mia", "quota": 200000, "closed_won": 150000}
+  }
+}

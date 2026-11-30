@@ -1,0 +1,5 @@
+[
+  {"address": "ada@getacme.example", "daily_cap": 8},
+  {"address": "ada@tryacme.example", "daily_cap": 8},
+  {"address": "ada@acme-mail.example", "daily_cap": 8, "warmup_started": "2026-03-02", "ramp_start": 2, "ramp_step": 2}
+]

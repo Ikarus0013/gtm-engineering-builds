@@ -1,0 +1,24 @@
+{
+  "good.example|TXT": ["v=spf1 include:_spf.mailhost.example ~all", "site-verification=abc123"],
+  "_spf.mailhost.example|TXT": ["v=spf1 include:_blocks1.mailhost.example include:_blocks2.mailhost.example ~all"],
+  "_blocks1.mailhost.example|TXT": ["v=spf1 ip4:192.0.2.0/24 ~all"],
+  "_blocks2.mailhost.example|TXT": ["v=spf1 ip4:198.51.100.0/24 ~all"],
+  "google._domainkey.good.example|TXT": ["v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAexample"],
+  "_dmarc.good.example|TXT": ["v=DMARC1; p=reject; rua=mailto:dmarc@good.example; adkim=s; aspf=r"],
+  "good.example|MX": ["1 smtp.mailhost.example."],
+
+  "messy.example|TXT": ["v=spf1 include:_spf.mailhost.example +all", "v=spf1 include:old-esp.example ~all"],
+  "old-esp.example|TXT": ["v=spf1 ip4:203.0.113.0/24 ~all"],
+  "_dmarc.messy.example|TXT": ["v=DMARC1; p=none"],
+  "messy.example|MX": ["10 mx.messy.example."],
+
+  "sprawl.example|TXT": ["v=spf1 include:a.vendors.example include:b.vendors.example include:c.vendors.example include:d.vendors.example include:e.vendors.example include:f.vendors.example a mx include:_spf.mailhost.example ~all"],
+  "a.vendors.example|TXT": ["v=spf1 include:b.vendors.example ip4:192.0.2.10 ~all"],
+  "b.vendors.example|TXT": ["v=spf1 ip4:192.0.2.11 ~all"],
+  "c.vendors.example|TXT": ["v=spf1 a mx ~all"],
+  "d.vendors.example|TXT": ["v=spf1 ip4:192.0.2.12 ~all"],
+  "e.vendors.example|TXT": ["v=spf1 exists:%{i}.e.vendors.example ~all"],
+  "f.vendors.example|TXT": ["v=spf1 ip4:192.0.2.13 ~all"],
+  "selector1._domainkey.sprawl.example|TXT": ["v=DKIM1; k=rsa; p="],
+  "_dmarc.sprawl.example|TXT": ["v=DMARC1; p=quarantine; pct=25; sp=none; rua=mailto:dmarc@sprawl.example"]
+}

@@ -1,0 +1,8 @@
+id,name,account,rep,email,phone,linkedin_url,utc_offset
+c1,Ada Quill,acme.example,maya,ada.quill@acme.example,+1 415 555 0101,https://www.linkedin.com/in/ada-quill,-5
+c2,Bram Oduya,acme.example,maya,bram.oduya@acme.example,,https://www.linkedin.com/in/bram-oduya,-5
+c3,Cleo Varga,globex.example,maya,cleo.varga@globex.example,+44 20 7946 0102,https://www.linkedin.com/in/cleo-varga,1
+c4,Dax Moreno,initech.example,theo,dax.moreno@initech.example,+1 206 555 0103,,-8
+c5,Esme Larkin,initech.example,theo,esme.larkin@initech.example,+1 206 555 0104,https://www.linkedin.com/in/esme-larkin,-8
+c6,Finn Okafor,hooli.example,theo,finn.okafor@hooli.example,+49 30 5550 0105,https://www.linkedin.com/in/finn-okafor,1
+c7,Greta Ilves,hooli.example,theo,greta.ilves@hooli.example,+61 2 5550 0106,https://www.linkedin.com/in/greta-ilves,10

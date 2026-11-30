@@ -1,0 +1,10 @@
+{
+  "acme.example": {"MX": ["1 aspmx.l.google.com.", "5 alt1.aspmx.l.google.com."]},
+  "globex.example": {"MX": ["0 globex-example.mail.protection.outlook.com."]},
+  "initech.example": {"MX": ["10 mail.initech.example."]},
+  "umbrella.example": {"MX": ["10 mxa-00123.gslb.pphosted.com.", "10 mxb-00123.gslb.pphosted.com."]},
+  "wonka.example": {"MX": ["10 eu-smtp-inbound-1.mimecast.com."]},
+  "deadco.example": {},
+  "nomail.example": {"MX": ["0 ."]},
+  "gmail.com": {"MX": ["5 gmail-smtp-in.l.google.com."]}
+}

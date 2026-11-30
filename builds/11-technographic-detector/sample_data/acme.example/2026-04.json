@@ -1,0 +1,47 @@
+{
+ "http": {
+  "status": 200,
+  "headers": [
+   [
+    "Server",
+    "Vercel"
+   ],
+   [
+    "X-Vercel-Id",
+    "fra1::abcde-1"
+   ],
+   [
+    "Set-Cookie",
+    "_mkto_trk=id:123; Path=/"
+   ],
+   [
+    "Set-Cookie",
+    "ajs_anonymous_id=xyz; Path=/"
+   ]
+  ],
+  "body": "<!doctype html><html><head><title>Acme - Revenue software</title>\n<script async src=\"https://www.googletagmanager.com/gtm.js?id=GTM-ABC1234\"></script>\n<script src=\"//munchkin.marketo.net/munchkin.js\"></script>\n<script src=\"https://cdn.segment.com/analytics.js/v1/abc/analytics.min.js\"></script>\n<script src=\"https://j.6sc.co/6si.min.js\"></script>\n</head><body><div id=\"__next\"></div><script id=\"__NEXT_DATA__\" type=\"application/json\">{}</script>\n<script src=\"/_next/static/chunks/main.js\"></script>\n<script src=\"https://widget.intercom.io/widget/abc\"></script>\n<a href=\"https://boards.greenhouse.io/acme\">Careers</a>\n</body></html>"
+ },
+ "dns": {
+  "acme.example": {
+   "MX": [
+    "10 mxa-00123.gslb.pphosted.com."
+   ],
+   "TXT": [
+    "\"v=spf1 include:spf.protection.outlook.com include:mktomail.com include:_spf.salesforce.com ~all\"",
+    "\"MS=ms12345678\"",
+    "\"atlassian-domain-verification=abc123\"",
+    "\"docusign=1b2c3d\""
+   ]
+  },
+  "help.acme.example": {
+   "CNAME": [
+    "acme.zendesk.com."
+   ]
+  },
+  "go.acme.example": {
+   "CNAME": [
+    "acme.mktoweb.com."
+   ]
+  }
+ }
+}

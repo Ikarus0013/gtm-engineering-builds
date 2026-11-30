@@ -1,0 +1,10 @@
+550 5.1.1 The email account that you tried to reach does not exist.
+550 5.1.10 RESOLVER.ADR.RecipientNotFound; Recipient not found by SMTP address lookup
+554 5.1.2 Domain northwind-old.example does not accept mail
+552 5.2.2 The recipient's inbox is out of storage space.
+550 5.7.1 Message rejected due to sender reputation. Mail from this domain is blocked.
+550 5.7.26 Unauthenticated email from getacme.example is not accepted due to domain's DMARC policy.
+421 4.7.0 Temporary rate limit exceeded for this sender. Try again later.
+451 4.3.0 Temporary system problem. Try again later.
+554 5.0.0 Message refused: listed on blocklist
+Delivery has failed to these recipients. Message looks like spam.

@@ -1,0 +1,135 @@
+{
+ "jobs": [
+  {
+   "id": 4001,
+   "title": "Senior Backend Engineer",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "Remote"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Engineering"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4001",
+   "content": "&lt;p&gt;Build our core API. Python, Postgres.&lt;/p&gt;"
+  },
+  {
+   "id": 4002,
+   "title": "Account Executive, Mid-Market",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "New York"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Sales"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4002",
+   "content": "&lt;p&gt;Close deals. Experience with &lt;strong&gt;Salesforce&lt;/strong&gt; &amp;amp; Gong preferred.&lt;/p&gt;"
+  },
+  {
+   "id": 4003,
+   "title": "Product Designer",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "Remote"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Product"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4003",
+   "content": "&lt;p&gt;Own our design system.&lt;/p&gt;"
+  },
+  {
+   "id": 4010,
+   "title": "Account Executive, Enterprise",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "New York"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Sales"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4010",
+   "content": "&lt;p&gt;Run enterprise cycles in Salesforce.&lt;/p&gt;"
+  },
+  {
+   "id": 4011,
+   "title": "SDR",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "Austin"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Sales"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4011",
+   "content": "&lt;p&gt;Outbound prospecting with Outreach and ZoomInfo.&lt;/p&gt;"
+  },
+  {
+   "id": 4012,
+   "title": "SDR Manager",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "Austin"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Sales"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4012",
+   "content": "&lt;p&gt;Hire and coach a team of 8 SDRs. Outreach admin experience a plus.&lt;/p&gt;"
+  },
+  {
+   "id": 4013,
+   "title": "VP of Sales",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "New York"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Sales"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4013",
+   "content": "&lt;p&gt;Own revenue. Scale the team from 10 to 40.&lt;/p&gt;"
+  },
+  {
+   "id": 4014,
+   "title": "Revenue Operations Manager",
+   "updated_at": "2026-11-20T10:00:00-05:00",
+   "location": {
+    "name": "Remote"
+   },
+   "departments": [
+    {
+     "id": 1,
+     "name": "Revenue Operations"
+    }
+   ],
+   "absolute_url": "https://boards.greenhouse.io/acme/jobs/4014",
+   "content": "&lt;p&gt;First RevOps hire. Own Salesforce, Clay and our outbound tooling. Not a big-data role, no Snowflake-like warehouse yet.&lt;/p&gt;"
+  }
+ ],
+ "meta": {
+  "total": 8
+ }
+}
