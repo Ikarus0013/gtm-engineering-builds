@@ -75,8 +75,11 @@ flowchart TD
 | wrong_person | stop_sequence | wrong_person | #reply-review |
 | not_now | snooze until parsed date, or 90 days | not_interested | none |
 | unsubscribe | suppress | opted_out | none |
-| ooo | reschedule to the business day after they return | none | none |
+| ooo | reschedule to the business day after they return | ooo (with `resume_on` as the snooze date) | none |
 | bounce | mark_email_invalid | bounced | none |
+| unclear | review | needs_review | #reply-review |
+
+An out-of-office is a pause, not a stop: the event carries the date so the orchestrator (build 14) holds that one contact until they are back. An `unclear` reply is deliberately not reported as `replied`. Nobody has read it yet, so it must not stop the sender's colleagues as if a conversation had started, and it may turn out to be an opt-out, so the sender is put on hold until a person has looked.
 
 ## Decisions
 

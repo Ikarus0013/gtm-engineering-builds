@@ -132,6 +132,20 @@ class RouteTest(unittest.TestCase):
         self.assertEqual(posted[0]["channel"], "#hot-replies")
         self.assertIn("Tell me more.", posted[0]["blocks"][0]["text"]["text"])
 
+    def test_ooo_is_a_pause_event_with_a_date_not_a_stop(self):
+        msg = {"from": "ada@acme.example", "subject": "Automatic reply",
+               "body": "I am out of office until December 11."}
+        out = route(msg, classify(msg, TODAY))
+        self.assertEqual((out["action"], out["event"]), ("reschedule", "ooo"))
+        self.assertIn("resume_on", out)
+
+    def test_unclear_reply_asks_for_review_instead_of_counting_as_a_reply(self):
+        msg = {"from": "ada@acme.example", "subject": "Re", "body": "ok"}
+        posted = []
+        out = route(msg, classify(msg, TODAY), post=posted.append)
+        self.assertEqual((out["action"], out["event"]), ("review", "needs_review"))
+        self.assertEqual(posted[0]["channel"], "#reply-review")
+
     def test_unsubscribe_suppresses_quietly(self):
         msg = {"from": "q@pied.example", "subject": "Re", "body": "unsubscribe"}
         posted = []

@@ -154,6 +154,7 @@ def run(data: Path, now: datetime, say=print) -> dict:
     # 14 orchestrator: enroll, emit what is due today ---------------------------------------------
     orch = b["orch"].Orchestrator(
         window=(0, 24),  # the orchestrator picks the day, the scheduler below picks the minute
+        confirm_sends=True,  # an email only counts once the scheduled send has actually happened
         is_suppressed=lambda contact: bool(sup.check({"email": contact.get("email")}, "email")),
         on_opt_out=lambda contact: contact.get("email") and sup.add(
             "email", contact["email"], "unsubscribed", actor="orchestrator", source="reply"))
@@ -168,10 +169,20 @@ def run(data: Path, now: datetime, say=print) -> dict:
 
     # 18 send scheduler: exact minute and mailbox ---------------------------------------------------
     S = b["sched"]
-    sends = [S.Send(t["contact_id"], by_id[t["contact_id"]]["email"], by_id[t["contact_id"]]["tz"],
-                    priority=int(accounts[by_id[t["contact_id"]]["domain"]]["signal_score"])) for t in due]
     mailboxes = S.load_mailboxes(str(data / "mailboxes.json"))
-    plan = S.schedule(sends, mailboxes, now.replace(tzinfo=timezone.utc))
+    timeline = []  # (when, tie-break, kind, payload): sends and replies, handled in the order they happen
+
+    def plan_sends(tasks: list[dict], at: datetime):
+        """Glue: an orchestrator task becomes a scheduler Send; a follow-up keeps its thread's mailbox."""
+        sends = [S.Send(t["contact_id"], by_id[t["contact_id"]]["email"], by_id[t["contact_id"]]["tz"],
+                        priority=int(accounts[by_id[t["contact_id"]]["domain"]]["signal_score"]),
+                        mailbox=t["mailbox"]) for t in tasks]
+        step = {t["contact_id"]: t["step"] for t in tasks}
+        planned = S.schedule(sends, mailboxes, at.replace(tzinfo=timezone.utc))
+        timeline.extend((s["at"].replace(tzinfo=None), 0, "send", (s, step[s["id"]])) for s in planned.slots)
+        return planned
+
+    plan = plan_sends(due, now)
     today_slots = [s for s in plan.slots  # "today" on the recipient's calendar, not ours
                    if s["local"].date() == now.replace(tzinfo=timezone.utc).astimezone(s["local"].tzinfo).date()]
     carry = dict(S.capacity_report(plan, mailboxes)["carry_reasons"])
@@ -183,34 +194,68 @@ def run(data: Path, now: datetime, say=print) -> dict:
     ledger = b["ledger"].Ledger()
     for i, t in enumerate(read_csv(data / "prior_touches.csv")):
         ledger.append(t["ts"], t["channel"], t["kind"], t["anon_id"], t["email"], t["campaign"], event_id=f"prior-{i}")
-    for s in plan.slots:
-        ledger.append(s["at"].replace(tzinfo=None).isoformat(), "outbound_email", "email_sent", email=s["to"],
-                      campaign=cfg["campaign"], event_id=f"send-{s['id']}-1")
 
-    # 15 reply classifier: read replies, act on them -------------------------------------------------
-    sent_to = {s["to"].lower(): s["id"] for s in plan.slots}
+    # The days that follow: sends leave, replies come in, the orchestrator ticks every morning ------
     inbox = [json.loads(line) for line in (data / "replies.jsonl").read_text().splitlines() if line.strip()]
-    labels, positives, slack = {}, [], []
-    for n, msg in enumerate(inbox):
-        at = datetime.fromisoformat(msg["received_at"])
+    timeline.extend((datetime.fromisoformat(m["received_at"]), 1, "reply", (n, m)) for n, m in enumerate(inbox))
+    sent_to, sent, cancelled, labels, positives, slack = {}, [], [], {}, [], []
+    followups, human_tasks, snoozed = [], [], []
+
+    def on_send(when: datetime, slot: dict, step: int) -> None:
+        if not orch.should_send(slot["id"], step):  # a stop reached the orchestrator before the minute came
+            cancelled.append({**slot, "step": step})
+            return
+        orch.confirm_sent(slot["id"], step, when, mailbox=slot["mailbox"])
+        sent_to[slot["to"].lower()] = slot["id"]
+        sent.append({**slot, "step": step})
+        ledger.append(when.isoformat(), "outbound_email", "email_sent", email=slot["to"],
+                      campaign=cfg["campaign"], event_id=f"send-{slot['id']}-{step}")
+
+    def on_reply(at: datetime, n: int, msg: dict) -> None:
         contact_id = sent_to.get(msg["from"].lower())
         if not contact_id:  # a reply from someone we never emailed is not ours to act on
             labels[msg["from"]] = "ignored_unknown_sender"
-            continue
+            return
         result = b["replies"].classify(msg, at.date())
         action = b["replies"].route(msg, result, post=slack.append)
         labels[msg["from"]] = result["label"]
         ledger.append(at.isoformat(), "outbound_email", "reply", email=msg["from"], campaign=cfg["campaign"],
                       event_id=f"reply-{n}")
-        if action["event"]:
-            orch.record_event(contact_id, action["event"], at)  # opt-outs reach build 17 through on_opt_out
+        if action["event"]:  # opt-outs reach build 17 through on_opt_out; an out-of-office carries its date
+            until = date.fromisoformat(action["resume_on"]) if action.get("resume_on") else None
+            orch.record_event(contact_id, action["event"], at, until=until)
+            if action["event"] == "ooo":
+                snoozed.append((by_id[contact_id]["full_name"], action.get("resume_on")))
         if result["label"] == "not_now":
             days = (date.fromisoformat(action["snooze_until"]) - at.date()).days
             sup.add("email", msg["from"], "not_now", actor="reply-classifier", source="reply", expires_days=days)
         elif result["label"] == "positive":
             positives.append((contact_id, at))
+
+    def play(until: datetime | None) -> None:
+        timeline.sort(key=lambda e: e[:2])
+        while timeline and (until is None or timeline[0][0] < until):
+            when, _, kind, payload = timeline.pop(0)
+            on_send(when, *payload) if kind == "send" else on_reply(when, *payload)
+
+    for day in range(1, cfg.get("simulate_days", 10) + 1):
+        morning = now + timedelta(days=day)
+        play(morning)
+        tasks = orch.tick(morning)
+        human_tasks += [t for t in tasks if t["kind"] == "task"]
+        emails = [t for t in tasks if t["channel"] == "email"]
+        if emails:
+            later = plan_sends(emails, morning)
+            followups += [{**s, "thread_mailbox": t["mailbox"]} for s in later.slots
+                          for t in emails if t["contact_id"] == s["id"]]
+    play(None)
     counts = {lab: list(labels.values()).count(lab) for lab in sorted(set(labels.values()))}
     stage("15 reply classifier", "replies -> positive", len(inbox), len(positives), f"labels {counts}; {len(slack)} Slack posts")
+    in_thread = sum(1 for f in followups if f["mailbox"] == f["thread_mailbox"])
+    by_channel = {ch: sum(t["channel"] == ch for t in human_tasks) for ch in sorted({t["channel"] for t in human_tasks})}
+    stage("follow-ups (14+18)", "emails -> in thread", len(followups), in_thread,
+          f"over {cfg.get('simulate_days', 10)} days, each from the mailbox that sent step 1; human tasks {by_channel}; "
+          f"{len(cancelled)} sends cancelled by a stop; snoozed {[f'{n} until {d}' for n, d in snoozed]}")
 
     # 20 lead router: positive replies go to an AE --------------------------------------------------
     router, routed = b["router"].Router(read_json(data / "routing.json")), []
@@ -241,10 +286,11 @@ def run(data: Path, now: datetime, say=print) -> dict:
 
     assumptions = read_json(data / "economics_assumptions.json")
     replied = sum(1 for lab in labels.values() if lab not in ("ignored_unknown_sender", "bounce", "ooo"))
-    observed = {"reply": replied / len(plan.slots) if plan.slots else 0.0,
+    first_sends = [x for x in sent if x["step"] == 1]
+    observed = {"reply": replied / len(first_sends) if first_sends else 0.0,
                 "positive_share": len(positives) / replied if replied else 0.0}
     economics = b["econ"].model({**assumptions, "rates": {**assumptions["rates"], **observed}})
-    stage("24 unit economics", "sends -> meetings", len(plan.slots), len(routed),
+    stage("24 unit economics", "sends -> meetings", len(first_sends), len(routed),
           f"this run ${out_row['cost'] / len(routed):,.0f} per meeting" if routed else "no meetings")
 
     for store in (engine, waterfall, router, ledger):  # sup and orch stay open: callers may keep using them
@@ -254,11 +300,19 @@ def run(data: Path, now: datetime, say=print) -> dict:
             "enrich_spend": round(enrich_spend, 2), "issues": issues, "due": due, "plan": plan, "labels": labels,
             "slack": slack, "routed": routed, "opps": opps, "attribution": attribution, "observed_rates": observed,
             "economics": economics, "states": orch.states(), "suppression": sup, "orchestrator": orch,
+            "sent": sent, "cancelled": cancelled, "followups": followups, "human_tasks": human_tasks,
+            "snoozed": snoozed, "pending": orch.pending_sends(), "open_tasks": orch.open_tasks(),
             "by_signal": by_signal, "people": people, "positives": positives}
 
 
 def money(x: float) -> str:
     return "n/a" if x == float("inf") else f"${x:,.0f}"
+
+
+def where(s: dict) -> str:
+    if s["snooze_until"]:
+        return f"snoozed until {s['snooze_until']}, then step {s['step'] + 1}"
+    return s["reason"] or f"waiting for step {s['step'] + 1}"
 
 
 def summary(r: dict) -> str:
@@ -269,8 +323,10 @@ def summary(r: dict) -> str:
     lines += ["", "Sends (UTC -> recipient local, mailbox):"]
     lines += [f"  {s['at']:%a %H:%M} -> {s['local']:%a %H:%M}  {s['mailbox']:<24} {s['to']}" for s in plan.slots]
     lines += [f"  carried over: {c['to']} ({c['reason']})" for c in plan.carry]
+    lines += ["", "Follow-up emails (same mailbox as step 1):"]
+    lines += [f"  {s['at']:%a %d %b %H:%M} -> {s['local']:%a %H:%M}  {s['mailbox']:<24} {s['to']}" for s in r["followups"]] or ["  none"]
     lines += ["", "Where each enrolled contact ended up:"]
-    lines += [f"  {s['name']:<16} {s['account']:<20} {s['status']:<9} {s['reason'] or 'waiting for step ' + str(s['step'] + 1)}"
+    lines += [f"  {s['name']:<16} {s['account']:<20} {s['status']:<9} {where(s)}"
               for s in r["states"]]
     lines += ["", "Meetings routed:"]
     lines += [f"  {m['contact']} ({m['account']}) -> {m['rep']}: {m['why']}; first touch "

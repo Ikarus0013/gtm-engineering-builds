@@ -9,6 +9,8 @@ Runs one sequence per contact across email, LinkedIn and phone, and stops every 
 - **Local business hours**: a touch is only emitted on a weekday between 09:00 and 17:00 in the contact's own time.
 - **Cross-channel suppression**: reply, meeting booked, opt-out, not interested or wrong person on any channel stops all of them. Replies and meetings also stop colleagues at the same account.
 - **Channel fallback**: no phone number means the call step is skipped and the sequence keeps its rhythm. A bounced email disables email steps but leaves calls and LinkedIn running.
+- **Pauses that are not stops**: an out-of-office snoozes one contact until they are back, and a reply nobody could read puts one contact on hold with a review task for the rep. Colleagues keep running in both cases.
+- **Emitted is not sent**: with `confirm_sends=True` an email stays `emitted` until your sender calls `confirm_sent`. The next step is timed from the real send, and the mailbox that started the thread is remembered for follow-ups.
 - **Per-rep daily caps** and a daily task queue: emails are `send` items for your sending tool, LinkedIn and calls are `task` items for a human.
 
 ## Run it
@@ -47,6 +49,8 @@ flowchart TD
     RULES -->|contact| STOP
     RULES -->|colleagues at account| STOP
     RULES -->|bounced| NOEMAIL[email disabled, other channels continue]
+    EV2[events: ooo, needs_review] --> PAUSE[snooze until return date / hold for review]
+    PAUSE -->|date reached or resume| ST
 ```
 
 1. **Enroll.** The contact is stored and the first step becomes due on the next business day in their timezone. Suppressed contacts are stored as stopped and never start.
@@ -54,6 +58,8 @@ flowchart TD
 3. **Skip.** If the step's channel has no usable data, the step is logged as skipped and the next step is timed from where the skipped one would have been, so a contact without a phone number does not get emails bunched together.
 4. **Advance.** After a touch, the next step is due `delay_days` business days later, and never on the same day.
 5. **Events.** Anything that happens anywhere goes into `record_event`. Stop rules are a small table, `STOP_RULES`, that says what stops the contact and what stops the account.
+6. **Pauses.** `ooo` and `needs_review` are not stop rules. The first moves the contact's due date to their return; the second sets the contact to `paused` until a rep calls `resume()` or records what the reply really was.
+7. **Confirmation (optional).** With `confirm_sends=True`, `tick` hands emails to your sender as `emitted`. The sender calls `should_send` just before sending and `confirm_sent` after. Until then the contact does not advance.
 
 ### Why it creates LinkedIn tasks instead of sending them
 
@@ -68,6 +74,10 @@ LinkedIn's User Agreement prohibits bots and automated activity on the site, and
 | Delays | Business days in the contact's timezone | "Two days later" on a Friday should be Tuesday, not Sunday | You sell to people who work weekends |
 | Timezones | Fixed `utc_offset` per contact | No timezone database needed, runs anywhere | You care about daylight saving: store IANA names and use `zoneinfo` |
 | Reply | Stops the contact and their colleagues | Continuing to email a team after one of them answered is the fastest way to lose the account | Very large accounts with independent business units: scope by division |
+| Out-of-office | `record_event(id, "ooo", now, until=date)` holds that contact until the first business day back, then continues where it was. With no date it waits 3 business days | Someone on holiday has not said no. Stopping them wastes the account; emailing them anyway wastes the touch | The auto-reply names a colleague to contact instead: treat it as a referral |
+| Unreadable reply | `needs_review` pauses that one contact, cancels any email not yet sent, and opens a `review` task. `resume()` continues it; recording the real event (`opted_out`, `replied`, ...) applies as normal | It might be an opt-out, so nothing more goes to that person. It is not a conversation yet, so colleagues are not stopped | You have an LLM pass that resolves most of them: only the rest should reach this state |
+| Emitted vs sent | Default: an emitted email counts as sent. `confirm_sends=True`: it waits for `confirm_sent(id, step, sent_at, mailbox)`, and nothing else is emitted for that contact until then | A scheduler may push a send to tomorrow or drop it. Timing step 2 from a send that never happened puts the follow-up before the intro | This process is also the sender: keep the default |
+| Threading | The mailbox passed to the first `confirm_sent` is stored per enrollment and returned as `mailbox` on every later email step | A follow-up from a different mailbox starts a new thread and looks like a second stranger | A mailbox is paused or retired: clear it and let the scheduler pick a new one |
 | Opt-out | Stops only that person, calls `on_opt_out` | An opt-out is personal and must be recorded permanently somewhere other than this sequence | Never weaken it |
 | Bounce | Disables email, keeps other channels | The address is dead; the person may still be reachable | The bounce says the person left the company: stop and find the replacement |
 | Missing data | Skip the step, keep the calendar slot | Shifting later steps earlier compresses the sequence | You would rather substitute a channel (no phone: send an extra email) |
@@ -100,6 +110,8 @@ LinkedIn's User Agreement prohibits bots and automated activity on the site, and
 | A colleague replies and the rest of the account keeps getting emails | Account-level stop on `replied` and `meeting_booked` |
 | An opt-out is forgotten when the contact is re-enrolled later | Opt-outs are stored in the orchestrator's own `opt_outs` table by contact id and email, and checked at enrolment and before every touch, even with no `is_suppressed` hook. `restart=True` never overrides one |
 | Re-importing a list restarts people who replied, or revives a bounced address | `enroll` on an existing contact is a no-op unless `restart=True`; a bounce stays on record until the address changes |
+| An email scheduled for later goes out after the prospect replied | A stop cancels emitted sends too. The sender asks `should_send(id, step)` right before sending, and `confirm_sent` returns `False` for a cancelled one |
+| A send is never confirmed and the contact waits forever | `pending_sends()` lists every unconfirmed email. Alert on anything older than a day |
 | A rep works a call task queued before the prospect replied | Open human tasks are cancelled on any stop; `open_tasks(rep)` returns only live ones |
 | Contacts with no account stop each other | Account-level stops apply only when the account field is set |
 | An event arrives for a contact id this database has never seen | Logged, returns `False`; an opt-out is still remembered and passed to `on_opt_out` |
@@ -110,7 +122,7 @@ LinkedIn's User Agreement prohibits bots and automated activity on the site, and
 ## Extend it
 
 - Branching: different next steps after "connection accepted" or "voicemail left".
-- Task completion tracking, with the next step waiting until the task is marked done.
+- Task completion tracking for human tasks, with the next step waiting until the task is marked done (emails already do this with `confirm_sends=True`).
 - Priority ordering inside the cap using an ICP or intent score.
 - Holiday calendars per country.
 - A/B assignment of sequences through the [experiment harness](../23-experiment-harness).

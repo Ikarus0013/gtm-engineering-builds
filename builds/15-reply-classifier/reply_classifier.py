@@ -66,11 +66,14 @@ ROUTES = {  # label -> (Slack channel or None, action, event to send to the orch
     "referral": ("#hot-replies", "add_referred_contact", "wrong_person"),
     "objection": ("#reply-review", "stop_sequence", "not_interested"),
     "wrong_person": ("#reply-review", "stop_sequence", "wrong_person"),
+    # Deliberately a stop, not an orchestrator snooze: resuming step 3 months later reads as tone-deaf.
+    # End this sequence, suppress until snooze_until (build 17, expiring), then enroll afresh.
     "not_now": (None, "snooze", "not_interested"),
     "unsubscribe": (None, "suppress", "opted_out"),
-    "ooo": (None, "reschedule", None),
+    "ooo": (None, "reschedule", "ooo"),  # pass resume_on along as the date to snooze until
     "bounce": (None, "mark_email_invalid", "bounced"),
-    "unclear": ("#reply-review", "review", "replied"),
+    # Not "replied": an unread message must not stop the sender's colleagues, and it may be an opt-out.
+    "unclear": ("#reply-review", "review", "needs_review"),
 }
 MONTHS = {m: i + 1 for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split())}
 WEEKDAYS = "monday tuesday wednesday thursday friday saturday sunday".split()

@@ -8,5 +8,6 @@
   "outbound_reps": {"na": "rae", "emea": "sol"},
   "campaign": "lead-routing-intro",
   "outbound_fixed_cost": 400,
-  "lookback_days": 90
+  "lookback_days": 90,
+  "simulate_days": 10
 }

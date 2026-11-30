@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTM Engineering Builds</title>
+<meta name="description" content="25 go-to-market systems built from scratch, free to run. Check your sending domain, browse the builds, size an experiment.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./">GTM Engineering Builds</a>
+  <nav aria-label="Main">
+    <a href="#builds">Builds</a>
+    <a href="#tools">Calculators</a>
+    <a href="https://github.com/Ikarus0013/gtm-engineering-builds">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="pitch">
+      <h1>Outbound is an infrastructure problem.</h1>
+      <p>25 go-to-market systems, each built from scratch in plain Python. Free to run, no API keys, every design decision written down.</p>
+      <p>Start with the one that breaks most often: your sending domain.</p>
+    </div>
+    <div class="checker">
+      <form id="audit" novalidate>
+        <label for="domain">Check a sending domain</label>
+        <div class="field">
+          <input id="domain" name="domain" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="yourcompany.com">
+          <button type="submit">Check domain</button>
+        </div>
+      </form>
+      <p id="audit-status" role="status" aria-live="polite">Looks up SPF, DKIM, DMARC and MX records.</p>
+      <ul id="audit-results"></ul>
+      <p class="fine">Runs in your browser. The domain you type is sent to Google Public DNS and nowhere else. The full auditor, with warmup planning and placement tests, is <a href="https://github.com/Ikarus0013/gtm-engineering-builds/tree/main/builds/12-inbox-infrastructure-stack">build 12</a>.</p>
+    </div>
+  </section>
+
+  <section id="builds" class="block">
+    <h2>The builds</h2>
+    <p class="lede">Six lines, 25 stops. Pick a stop to see what it does and how to run it.</p>
+    <div id="map"></div>
+  </section>
+
+  <section id="tools" class="block">
+    <h2>Two calculators from the builds</h2>
+    <div class="tools">
+      <form id="ab" class="tool">
+        <h3>How many contacts does an A/B test need?</h3>
+        <div class="inputs">
+          <label>Current reply rate, %<input name="baseline" type="number" value="4" min="0.1" max="99" step="0.1"></label>
+          <label>Rate you hope to reach, %<input name="target" type="number" value="5" min="0.1" max="99" step="0.1"></label>
+        </div>
+        <p id="ab-out" class="answer" aria-live="polite"></p>
+        <p class="fine">From <a href="https://github.com/Ikarus0013/gtm-engineering-builds/tree/main/builds/23-experiment-harness">build 23</a>, which also guards against stopping a test early.</p>
+      </form>
+      <form id="infra" class="tool">
+        <h3>How many mailboxes for this volume?</h3>
+        <div class="inputs">
+          <label>Emails per day<input name="volume" type="number" value="400" min="1" step="10"></label>
+          <label>Cap per mailbox per day<input name="cap" type="number" value="30" min="1" step="1"></label>
+        </div>
+        <p id="infra-out" class="answer" aria-live="polite"></p>
+        <p class="fine">Low caps keep each mailbox inside provider limits and keep one mistake small. <a href="https://github.com/Ikarus0013/gtm-engineering-builds/tree/main/builds/12-inbox-infrastructure-stack">Build 12</a> adds the warmup ramp and DNS records.</p>
+      </form>
+    </div>
+  </section>
+
+  <section class="block">
+    <h2>Where to start</h2>
+    <table class="paths">
+      <thead><tr><th scope="col">If you want to</th><th scope="col">Build these, in order</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Stand up outbound from zero</th><td>12, 17, 16, 18, 13, 15</td></tr>
+        <tr><th scope="row">Stop wasting money on data</th><td>08, 07, 06, 09</td></tr>
+        <tr><th scope="row">Move from lists to triggers</th><td>04, 02, 01, 14</td></tr>
+        <tr><th scope="row">Fix a messy CRM</th><td>19, 10, 20, 21</td></tr>
+        <tr><th scope="row">Prove what works</th><td>23, 22, 24</td></tr>
+      </tbody>
+    </table>
+    <p class="lede">Or watch thirteen of them run as one pipeline in the <a href="https://github.com/Ikarus0013/gtm-engineering-builds/tree/main/examples/full-funnel">full-funnel example</a>.</p>
+  </section>
+
+  <section class="block run">
+    <h2>Run one now</h2>
+    <pre><code>git clone https://github.com/Ikarus0013/gtm-engineering-builds.git
+cd gtm-engineering-builds/builds/06-waterfall-enrichment-router
+python3 waterfall_router.py demo</code></pre>
+    <p class="lede">Python 3.10 or newer is all you need. There are 26 more builds <a href="https://github.com/Ikarus0013/gtm-engineering-builds/blob/main/docs/backlog.md">specified and waiting for someone to write them</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <p>MIT licensed. These are engineering references: follow the email, privacy and scraping rules that apply to you, and honour every opt-out.</p>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

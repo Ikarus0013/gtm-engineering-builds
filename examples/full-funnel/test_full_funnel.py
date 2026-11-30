@@ -80,6 +80,39 @@ class FullFunnelTest(unittest.TestCase):
         self.assertEqual({m["account"] for m in r["routed"]}, {"acme.example", "wonka.example"})
         self.assertTrue(all(m["rep"] and m["in_sla"] for m in r["routed"]))
 
+    def test_out_of_office_snoozes_one_person_and_an_unclear_reply_does_not_stop_her(self):
+        r = self.r
+        oscorp = {s["name"]: s for s in r["states"] if s["account"] == "oscorp.example"}
+        self.assertEqual(r["labels"]["pia.sorensen@oscorp.example"], "ooo")
+        self.assertEqual(r["labels"]["quinn.adler@oscorp.example"], "unclear")
+        self.assertEqual(oscorp["Pia Sorensen"]["status"], "active")          # away, then back in the sequence
+        self.assertEqual(r["snoozed"], [("Pia Sorensen", "2026-12-10")])
+        pia_touches = [t["day"] for t in r["human_tasks"] if t["name"] == "Pia Sorensen"]
+        self.assertFalse([d for d in pia_touches if "2026-12-01" < d < "2026-12-10"])
+        self.assertIn("2026-12-10", pia_touches)                                # picked up on her first day back
+        self.assertEqual((oscorp["Quinn Adler"]["status"], oscorp["Quinn Adler"]["reason"]),
+                         ("paused", "needs_review"))
+        self.assertEqual([(t["contact_id"], t["channel"]) for t in r["open_tasks"] if t["channel"] == "review"],
+                         [("C17", "review")])
+
+    def test_follow_ups_go_out_from_the_mailbox_that_started_the_thread(self):
+        r = self.r
+        first = {s["id"]: s["mailbox"] for s in r["sent"] if s["step"] == 1}
+        self.assertTrue(r["followups"])
+        for f in r["followups"]:
+            self.assertEqual(f["mailbox"], first[f["id"]])
+        stopped = {s["id"] for s in r["states"] if s["status"] != "active"}
+        self.assertFalse({f["id"] for f in r["followups"]} & stopped)
+
+    def test_every_email_is_confirmed_or_cancelled_and_step_two_follows_the_real_send(self):
+        r = self.r
+        self.assertEqual(r["pending"], [])
+        self.assertEqual(len([s for s in r["sent"] if s["step"] == 1]) + len(r["cancelled"]), len(r["plan"].slots))
+        # Cyberdyne's step 1 was pushed to Tuesday, so its follow-up is a day behind everyone else's.
+        days = {f["to"].split("@")[1]: f["at"].date().isoformat() for f in r["followups"]}
+        self.assertEqual(days["cyberdyne.example"], "2026-12-08")
+        self.assertEqual(days["kramerica.example"], "2026-12-07")
+
     def test_reply_from_someone_we_never_emailed_is_ignored(self):
         self.assertEqual(self.r["labels"]["stranger@elsewhere.example"], "ignored_unknown_sender")
 

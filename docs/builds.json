@@ -1,0 +1,535 @@
+[
+  {
+    "id": "01",
+    "slug": "01-signal-detection-engine",
+    "name": "Signal Detection Engine",
+    "category": "signals",
+    "summary": "Receives buying-signal webhooks, dedupes them and keeps a decaying intent score per account with stacking and alerts.",
+    "difficulty": 2,
+    "hours": 6,
+    "concepts": [
+      "webhooks",
+      "time decay",
+      "dedupe fingerprints",
+      "alert cooldown"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 signal_engine.py demo",
+      "python3 signal_engine.py score sample_data/events.json --now 2026-12-15T00:00:00Z --threshold 40"
+    ]
+  },
+  {
+    "id": "02",
+    "slug": "02-champion-tracker",
+    "name": "Champion Tracker",
+    "category": "signals",
+    "summary": "Diffs contact snapshots to catch champion job moves, maps warm paths and queues the right re-engagement play.",
+    "difficulty": 2,
+    "hours": 5,
+    "concepts": [
+      "snapshot diffing",
+      "warm intros",
+      "idempotent queues",
+      "ramp delay"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 champion_tracker.py demo",
+      "python3 champion_tracker.py diff sample_data --today 2026-12-30"
+    ]
+  },
+  {
+    "id": "03",
+    "slug": "03-website-visitor-deanonymizer",
+    "name": "Website Visitor De-anonymizer",
+    "category": "signals",
+    "summary": "Resolves visitor IPs to companies, filters bots and ISPs, scores sessions and alerts the account owner.",
+    "difficulty": 2,
+    "hours": 5,
+    "concepts": [
+      "reverse IP",
+      "CIDR longest prefix",
+      "sessionization",
+      "alert freshness"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 visitor_deanon.py demo",
+      "python3 visitor_deanon.py run sample_data --now 2026-11-30T18:00:00Z"
+    ]
+  },
+  {
+    "id": "04",
+    "slug": "04-hiring-signal-scraper",
+    "name": "Hiring Signal Scraper",
+    "category": "signals",
+    "summary": "Reads public Greenhouse, Lever and Ashby boards, classifies roles, extracts tools and detects hiring spikes.",
+    "difficulty": 2,
+    "hours": 5,
+    "concepts": [
+      "public job-board APIs",
+      "snapshot diffing",
+      "title classification",
+      "tool extraction"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 hiring_signals.py demo",
+      "python3 hiring_signals.py scan my_watchlist.csv --live --watch-tools Salesforce,Outreach"
+    ]
+  },
+  {
+    "id": "05",
+    "slug": "05-sec-filing-watcher",
+    "name": "SEC Filing Watcher",
+    "category": "signals",
+    "summary": "Watches EDGAR for new 8-K, 10-K and 10-Q filings and turns item codes and quoted sentences into sales triggers.",
+    "difficulty": 2,
+    "hours": 6,
+    "concepts": [
+      "SEC EDGAR",
+      "8-K item codes",
+      "verbatim excerpts",
+      "retry state"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 sec_watcher.py demo",
+      "python3 sec_watcher.py watch sample_data/watchlist.csv --fixtures sample_data --lookback 3650"
+    ]
+  },
+  {
+    "id": "06",
+    "slug": "06-waterfall-enrichment-router",
+    "name": "Waterfall Enrichment Router",
+    "category": "data",
+    "summary": "Calls data providers in order of cost per expected hit, caches hits and misses, and scores confidence.",
+    "difficulty": 2,
+    "hours": 6,
+    "concepts": [
+      "cost per hit",
+      "negative caching",
+      "noisy-OR confidence",
+      "budget caps"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 waterfall_router.py demo",
+      "python3 waterfall_router.py enrich sample_data/contacts.csv --want email,phone --budget 0.10"
+    ]
+  },
+  {
+    "id": "07",
+    "slug": "07-icp-scoring-model",
+    "name": "ICP Scoring Model",
+    "category": "data",
+    "summary": "A readable 0-100 fit scorecard, backtested on closed-won history, with weights fitted from the data.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "scorecards",
+      "weight of evidence",
+      "AUC",
+      "holdout validation",
+      "tier lift"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 icp_scoring.py demo",
+      "python3 icp_scoring.py backtest sample_data/historical_deals.csv"
+    ]
+  },
+  {
+    "id": "08",
+    "slug": "08-tam-builder",
+    "name": "TAM Builder",
+    "category": "data",
+    "summary": "Filters a company universe, applies exclusions, ranks lookalikes of best customers and does the coverage math.",
+    "difficulty": 2,
+    "hours": 6,
+    "concepts": [
+      "exclusion lists",
+      "lookalike similarity",
+      "coverage math",
+      "domain dedupe"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 tam_builder.py demo",
+      "python3 tam_builder.py build sample_data/universe.csv --customers sample_data/customers.csv --exclusions sample_data/exclusions.csv --out tam.csv"
+    ]
+  },
+  {
+    "id": "09",
+    "slug": "09-email-pattern-finder",
+    "name": "Email Pattern Finder",
+    "category": "data",
+    "summary": "Learns a domain's email format from known addresses, ranks guesses for a name and checks MX over DNS.",
+    "difficulty": 2,
+    "hours": 5,
+    "concepts": [
+      "pattern inference",
+      "name parsing",
+      "DNS-over-HTTPS",
+      "catch-all risk"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 email_pattern_finder.py demo",
+      "python3 email_pattern_finder.py guess \"Ada Quill\" yourtarget.com --live"
+    ]
+  },
+  {
+    "id": "10",
+    "slug": "10-title-normalizer",
+    "name": "Title Normalizer",
+    "category": "data",
+    "summary": "Turns free-text job titles into seniority, function and buying persona with ordered rules.",
+    "difficulty": 1,
+    "hours": 4,
+    "concepts": [
+      "rule ordering",
+      "phrase masking",
+      "persona config",
+      "coverage reports"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 title_normalizer.py classify \"Sr. Dir, Rev Ops (EMEA)\"",
+      "python3 title_normalizer.py batch sample_data/titles.csv --out classified.csv"
+    ]
+  },
+  {
+    "id": "11",
+    "slug": "11-technographic-detector",
+    "name": "Technographic Detector",
+    "category": "data",
+    "summary": "Detects a company's tools from HTML, headers, cookies and DNS, and diffs snapshots for installs and removals.",
+    "difficulty": 2,
+    "hours": 6,
+    "concepts": [
+      "signature matching",
+      "DNS evidence",
+      "noisy-OR confidence",
+      "snapshot diff"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 tech_detector.py demo",
+      "python3 tech_detector.py scan yourtarget.com --live"
+    ]
+  },
+  {
+    "id": "12",
+    "slug": "12-inbox-infrastructure-stack",
+    "name": "Inbox Infrastructure Stack",
+    "category": "outbound",
+    "summary": "Sizes domains and mailboxes, spreads sends, generates DNS records, audits SPF/DKIM/DMARC and tests placement.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "SPF lookup limit",
+      "DKIM selectors",
+      "DMARC staging",
+      "warmup ramp",
+      "seed-inbox placement"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 inbox_stack.py plan --volume 600 --domain yourbrand.com --provider google",
+      "python3 inbox_stack.py audit yourbrand.com --live"
+    ]
+  },
+  {
+    "id": "13",
+    "slug": "13-deliverability-monitor",
+    "name": "Deliverability Monitor",
+    "category": "outbound",
+    "summary": "Tracks rolling bounce, complaint and unsubscribe rates per mailbox and domain and pauses before a provider does.",
+    "difficulty": 2,
+    "hours": 6,
+    "concepts": [
+      "rolling windows",
+      "sticky pause state",
+      "DSN codes",
+      "probation"
+    ],
+    "prerequisites": [
+      "12"
+    ],
+    "live": true,
+    "commands": [
+      "python3 deliverability_monitor.py demo",
+      "python3 deliverability_monitor.py check sample_data/daily_stats.csv --today 2026-11-13 --bounces sample_data/bounce_log.csv"
+    ]
+  },
+  {
+    "id": "14",
+    "slug": "14-multi-channel-orchestrator",
+    "name": "Multi-Channel Orchestrator",
+    "category": "outbound",
+    "summary": "A sequence state machine across email, LinkedIn tasks and calls that stops every channel when anyone responds.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "state machines",
+      "idempotent ticks",
+      "account-level stops",
+      "business-day math"
+    ],
+    "prerequisites": [
+      "17"
+    ],
+    "live": false,
+    "commands": [
+      "python3 orchestrator.py demo"
+    ]
+  },
+  {
+    "id": "15",
+    "slug": "15-reply-classifier",
+    "name": "Reply Classifier",
+    "category": "outbound",
+    "summary": "Labels inbound replies, parses out-of-office return dates, extracts referrals and routes them to Slack.",
+    "difficulty": 2,
+    "hours": 7,
+    "concepts": [
+      "quote stripping",
+      "intent rules",
+      "date parsing",
+      "LLM fallback hook"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 reply_classifier.py demo",
+      "python3 reply_classifier.py classify sample_data/replies.jsonl --today 2026-11-30"
+    ]
+  },
+  {
+    "id": "16",
+    "slug": "16-copy-qa-linter",
+    "name": "Copy QA Linter",
+    "category": "outbound",
+    "summary": "Lints an outbound sequence against real contact rows: merge tags, spintax, compliance, links and readability.",
+    "difficulty": 2,
+    "hours": 5,
+    "concepts": [
+      "merge tags",
+      "spintax",
+      "CAN-SPAM checks",
+      "CI exit codes"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 copy_linter.py demo",
+      "python3 copy_linter.py lint sequence.json --contacts contacts.csv --strict"
+    ]
+  },
+  {
+    "id": "17",
+    "slug": "17-suppression-service",
+    "name": "Suppression Service",
+    "category": "outbound",
+    "summary": "One hashed do-not-contact list with reasons, channel scopes, expiry and an audit trail.",
+    "difficulty": 2,
+    "hours": 6,
+    "concepts": [
+      "address normalisation",
+      "hashing with a pepper",
+      "permanent reasons",
+      "audit logs"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 suppression.py demo",
+      "python3 suppression.py check send_list.csv --db suppression.db --channel email"
+    ]
+  },
+  {
+    "id": "18",
+    "slug": "18-send-scheduler",
+    "name": "Send Scheduler",
+    "category": "outbound",
+    "summary": "Turns a send queue into a timed plan that respects caps, warmup, recipient business hours and domain throttles.",
+    "difficulty": 3,
+    "hours": 7,
+    "concepts": [
+      "greedy scheduling",
+      "timezone windows",
+      "warmup caps",
+      "carry-over"
+    ],
+    "prerequisites": [
+      "12"
+    ],
+    "live": false,
+    "commands": [
+      "python3 send_scheduler.py demo",
+      "python3 send_scheduler.py plan sample_data/queue.csv sample_data/mailboxes.json --start 2026-03-02T07:00:00"
+    ]
+  },
+  {
+    "id": "19",
+    "slug": "19-crm-hygiene-pipeline",
+    "name": "CRM Hygiene Pipeline",
+    "category": "revops",
+    "summary": "Finds duplicate accounts and contacts, matches leads to accounts and scores staleness, as a dry-run merge plan.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "blocking keys",
+      "fuzzy matching",
+      "survivorship",
+      "lead-to-account matching"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 crm_hygiene.py demo",
+      "python3 crm_hygiene.py run sample_data/accounts.csv sample_data/contacts.csv sample_data/leads.csv --today 2026-06-01 --json"
+    ]
+  },
+  {
+    "id": "20",
+    "slug": "20-inbound-lead-router",
+    "name": "Inbound Lead Router",
+    "category": "revops",
+    "summary": "Routes leads by owner, territory and weighted round-robin, then enforces a speed-to-lead SLA with escalation.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "rules engines",
+      "weighted round-robin",
+      "business-minute SLAs",
+      "audit trails"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 lead_router.py demo",
+      "python3 lead_router.py route sample_data/routing.json sample_data/leads.csv --db router.db"
+    ]
+  },
+  {
+    "id": "21",
+    "slug": "21-pipeline-hygiene-alerts",
+    "name": "Pipeline Hygiene Alerts",
+    "category": "revops",
+    "summary": "Scores open deals for slip risk with plain reasons and builds rep and manager digests with coverage.",
+    "difficulty": 1,
+    "hours": 4,
+    "concepts": [
+      "risk scoring",
+      "p75 stage baselines",
+      "pipeline coverage",
+      "digests"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 pipeline_alerts.py demo",
+      "python3 pipeline_alerts.py scan sample_data/opportunities.json sample_data/won_stage_durations.csv sample_data/team.json --today 2026-05-18"
+    ]
+  },
+  {
+    "id": "22",
+    "slug": "22-attribution-ledger",
+    "name": "Attribution Ledger",
+    "category": "measurement",
+    "summary": "An append-only touch ledger stitched to accounts, with five attribution models and cost per opportunity.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "append-only storage",
+      "identity stitching",
+      "attribution models",
+      "lookback windows"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 attribution_ledger.py demo",
+      "python3 attribution_ledger.py report sample_data --lookback-days 60 --opp O5"
+    ]
+  },
+  {
+    "id": "23",
+    "slug": "23-experiment-harness",
+    "name": "Experiment Harness",
+    "category": "measurement",
+    "summary": "Hash-based assignment with a global holdout, sample sizing, a z-test readout and a guard against peeking.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "hash assignment",
+      "sample size",
+      "two-proportion z-test",
+      "SRM check",
+      "Holm correction"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 experiment_harness.py size --baseline 0.04 --lift 0.25",
+      "python3 experiment_harness.py readout sample_data/experiment.json sample_data/outcomes.csv --today 2026-04-21"
+    ]
+  },
+  {
+    "id": "24",
+    "slug": "24-outbound-unit-economics",
+    "name": "Outbound Unit Economics",
+    "category": "measurement",
+    "summary": "Turns outbound assumptions into cost per meeting, CAC, payback, break-even reply rate and mailbox sizing.",
+    "difficulty": 1,
+    "hours": 3,
+    "concepts": [
+      "funnel math",
+      "CAC payback",
+      "break-even",
+      "sensitivity analysis"
+    ],
+    "prerequisites": [],
+    "live": false,
+    "commands": [
+      "python3 outbound_economics.py demo",
+      "python3 outbound_economics.py run sample_data/assumptions.json --target-meetings 40"
+    ]
+  },
+  {
+    "id": "25",
+    "slug": "25-research-agent",
+    "name": "Research Agent",
+    "category": "ai",
+    "summary": "Builds an account brief where every claim must carry a verbatim quote, matching numbers and a fresh source.",
+    "difficulty": 3,
+    "hours": 8,
+    "concepts": [
+      "claim verification",
+      "quote matching",
+      "number checks",
+      "LLM guardrails"
+    ],
+    "prerequisites": [],
+    "live": true,
+    "commands": [
+      "python3 research_agent.py demo",
+      "python3 research_agent.py brief sample_data/sources.json --account \"Acme\" --today 2026-11-30"
+    ]
+  }
+]

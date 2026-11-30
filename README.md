@@ -13,7 +13,7 @@ cd builds/06-waterfall-enrichment-router
 python3 waterfall_router.py demo
 ```
 
-`make test` runs every test suite (410 tests). `make demo` runs every demo.
+`make test` runs every test suite (over 400 tests). `make demo` runs every demo.
 
 ## See it work as one system
 
@@ -26,6 +26,10 @@ cd examples/full-funnel && python3 full_funnel.py demo
 ## Use it with an AI agent
 
 The repo ships a [Claude Code skill](.claude/skills/gtm-builds/SKILL.md). Open the repo in Claude Code and ask for things like "audit the email authentication on mydomain.com" or "lint this sequence", and the agent picks the right build and runs it on your data.
+
+## Practise with it
+
+[docs/learning-path.md](docs/learning-path.md) gives every build a difficulty rating, a time estimate, a minimal rebuild spec, three exercises that extend the real code, and three interview questions. There is also a [browsable catalog](https://ikarus0013.github.io/gtm-engineering-builds/) with an in-browser sending-domain checker.
 
 ## How to use this repo
 

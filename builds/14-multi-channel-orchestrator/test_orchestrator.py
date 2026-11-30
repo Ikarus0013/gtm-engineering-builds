@@ -182,6 +182,121 @@ class AuditRegressionTest(unittest.TestCase):
         self.assertEqual(orch.enroll(c, MON), "active")
         self.assertEqual(len(orch.tick(MON)), 1)
 
+    # --- snooze, review hold, emitted vs sent ---------------------------------
+    EMAILS = (Step("email", 0, "intro"), Step("email", 2, "follow_up"))
+
+    def test_ooo_snoozes_only_that_contact_until_the_return_date(self):
+        orch = Orchestrator(sequence=self.EMAILS)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        orch.enroll(contact("c2"), MON)
+        orch.tick(MON)
+        orch.record_event("c1", "ooo", MON + timedelta(hours=1), until=date(2026, 11, 16))
+        sent = run_days(orch, MON + timedelta(days=1), 16)
+        by = {c: d + 1 for d, _, c in sent}
+        self.assertEqual(by["c2"], 2)                     # the colleague is not held back
+        self.assertEqual(by["c1"], 14)                    # Mon 16 Nov, the first day back
+        states = {s["id"]: s for s in orch.states()}
+        self.assertEqual(states["c1"]["status"], "finished")
+        self.assertIsNone(states["c1"]["snooze_until"])
+
+    def test_ooo_without_a_date_waits_a_few_business_days(self):
+        orch = Orchestrator(sequence=self.EMAILS)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        orch.tick(MON)
+        orch.record_event("c1", "ooo", MON)
+        self.assertEqual(orch.states()[0]["snooze_until"], "2026-11-05")
+        self.assertEqual(orch.states()[0]["status"], "active")
+
+    def test_snooze_ignores_a_stopped_contact(self):
+        orch = Orchestrator(sequence=self.EMAILS)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        orch.record_event("c1", "opted_out", MON)
+        self.assertFalse(orch.snooze("c1", date(2026, 11, 16), MON))
+        self.assertEqual(orch.states()[0]["status"], "stopped")
+
+    def test_unreadable_reply_holds_one_contact_for_review_and_not_the_account(self):
+        orch = Orchestrator(sequence=self.EMAILS)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        orch.enroll(contact("c2"), MON)
+        orch.tick(MON)
+        orch.record_event("c1", "needs_review", MON + timedelta(hours=2))
+        states = {s["id"]: s for s in orch.states()}
+        self.assertEqual((states["c1"]["status"], states["c1"]["reason"]), ("paused", "needs_review"))
+        self.assertEqual(states["c2"]["status"], "active")
+        self.assertEqual([(t["channel"], t["template"]) for t in orch.open_tasks()], [("review", "review_reply")])
+        sent = run_days(orch, MON + timedelta(days=1), 5)
+        self.assertEqual({c for _, _, c in sent}, {"c2"})  # nothing more to c1 while on hold
+
+    def test_review_hold_ends_with_resume_or_with_the_real_event(self):
+        orch = Orchestrator(sequence=self.EMAILS)
+        self.addCleanup(orch.db.close)
+        for cid in ("c1", "c2"):
+            orch.enroll(contact(cid, account=f"{cid}.example"), MON)
+        orch.tick(MON)
+        for cid in ("c1", "c2"):
+            orch.record_event(cid, "needs_review", MON)
+        self.assertTrue(orch.resume("c1", MON + timedelta(days=1)))     # it was nothing: carry on
+        orch.record_event("c2", "opted_out", MON + timedelta(days=1))   # it was an opt-out after all
+        states = {s["id"]: s for s in orch.states()}
+        self.assertEqual(states["c1"]["status"], "active")
+        self.assertEqual((states["c2"]["status"], states["c2"]["reason"]), ("stopped", "opted_out"))
+        self.assertEqual(orch.open_tasks(), [])
+        self.assertEqual({c for _, _, c in run_days(orch, MON + timedelta(days=1), 5)}, {"c1"})
+
+    def test_emitted_is_not_sent_until_confirmed(self):
+        orch = Orchestrator(sequence=self.EMAILS, confirm_sends=True)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        first = orch.tick(MON)
+        self.assertIsNone(first[0]["mailbox"])
+        self.assertEqual([t["step"] for t in orch.pending_sends()], [1])
+        self.assertEqual(run_days(orch, MON + timedelta(days=1), 6), [])   # step 2 waits for step 1
+        # The scheduler pushed step 1 to Wednesday; step 2 is timed from then, not from Monday.
+        self.assertTrue(orch.confirm_sent("c1", 1, MON + timedelta(days=2), mailbox="maya@getacme.example"))
+        self.assertFalse(orch.confirm_sent("c1", 1, MON + timedelta(days=2)))
+        self.assertEqual(orch.pending_sends(), [])
+        follow = [(d, t) for d in range(3, 9) for t in orch.tick(MON + timedelta(days=d))]
+        self.assertEqual([(d, t["step"], t["mailbox"]) for d, t in follow], [(4, 2, "maya@getacme.example")])
+        self.assertEqual(orch.thread_mailbox("c1"), "maya@getacme.example")
+
+    def test_default_mode_still_counts_an_emitted_email_as_sent(self):
+        orch = Orchestrator(sequence=self.EMAILS)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        orch.tick(MON)
+        self.assertEqual(orch.pending_sends(), [])
+        self.assertEqual([c for _, _, c in run_days(orch, MON + timedelta(days=1), 3)], ["c1"])
+
+    def test_stop_cancels_an_email_that_has_not_left_yet(self):
+        orch = Orchestrator(sequence=self.EMAILS, confirm_sends=True)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        orch.enroll(contact("c2"), MON)
+        orch.tick(MON)
+        self.assertTrue(orch.should_send("c2", 1))
+        orch.record_event("c1", "replied", MON + timedelta(minutes=5))   # c2 is a colleague
+        self.assertFalse(orch.should_send("c2", 1))
+        self.assertFalse(orch.confirm_sent("c2", 1, MON + timedelta(hours=1), mailbox="m@x.example"))
+
+    def test_older_database_files_gain_the_new_columns(self):
+        import os, sqlite3, tempfile
+        path = os.path.join(tempfile.mkdtemp(), "old.db")
+        db = sqlite3.connect(path)
+        db.executescript("""CREATE TABLE enrollments (contact_id TEXT PRIMARY KEY, step INTEGER, due TEXT,
+                                status TEXT, reason TEXT);
+                            CREATE TABLE tasks (day TEXT, rep TEXT, contact_id TEXT, channel TEXT, kind TEXT,
+                                template TEXT, step INTEGER);""")
+        db.close()
+        orch = Orchestrator(sequence=self.EMAILS, db_path=path)
+        self.addCleanup(orch.db.close)
+        orch.enroll(contact("c1"), MON)
+        self.assertEqual(len(orch.tick(MON)), 1)
+        orch.db.close()
+
 
 if __name__ == "__main__":
     unittest.main()
